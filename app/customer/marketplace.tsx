@@ -1,3 +1,4 @@
+import { API_BASE_URL } from "../config/api";
 // app/customer/marketplace.tsx
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
@@ -1056,10 +1057,25 @@ export default function MarketplaceScreen() {
     return (featured.length > 0 ? featured : allProducts).slice(0, 8);
   }, [farmers]);
 
+  type Market = {id:string; name:string; description:string; city:string; state:string;
+    market_vendor_memberships: {farmer_id:string}[]};
+  const [markets,setMarkets] = useState<Market[]>([]);
+  const [marketId,setMarketId] = useState("");
+  const selectedMarket = markets.find(m => m.id === marketId);
+  useEffect(() => {
+    let mounted = true;
+    fetch(API_BASE_URL + "/vendor-manager/storefronts")
+      .then(r => r.json()).then(data => {
+        if (mounted && Array.isArray(data.markets)) setMarkets(data.markets);
+      }).catch(() => console.warn("Market directory unavailable"));
+    return () => { mounted = false; };
+  }, []);
   const filteredFarmers = useMemo(() => {
     const search = normalize(searchText);
 
+    const ids = selectedMarket && new Set(selectedMarket.market_vendor_memberships.map(v => v.farmer_id));
     return farmers
+      .filter(f => !ids || ids.has(String(f.id)))
       .map((farmer) => {
         const filteredProducts = (farmer.products || []).filter((product) => {
           const category = normalizeCategory(product.category);
@@ -1084,7 +1100,7 @@ export default function MarketplaceScreen() {
         if (farmer.products && farmer.products.length > 0) return true;
         return selectedCategory === "All" && !search;
       });
-  }, [farmers, selectedCategory, searchText]);
+  }, [farmers, selectedCategory, searchText, selectedMarket]);
 
   function requireCustomerAccount(action = "continue") {
     Alert.alert(
@@ -1473,6 +1489,18 @@ export default function MarketplaceScreen() {
           </View>
         </View>
 
+        {markets.length > 0 && <View style={{marginBottom:14}}>
+          <Text style={{fontWeight:"800",color:COLORS.primary}}>Shop by farmers market</Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+            {[{id:"",name:"All farms"}, ...markets].map(m =>
+              <Pressable key={m.id} onPress={() => setMarketId(m.id)}
+                accessibilityRole="button" accessibilityState={{selected:m.id === marketId}}
+                style={{padding:12, marginRight:8, marginVertical:8, borderRadius:20, backgroundColor:m.id === marketId ? COLORS.primary : "#EDF4EC"}}>
+                <Text style={{fontWeight:"700", color:m.id === marketId ? "white" : COLORS.primary}}>{m.name}</Text>
+              </Pressable>)}
+          </ScrollView>
+          {selectedMarket && <Text style={{color:COLORS.muted}}>{[selectedMarket.city,selectedMarket.state].filter(Boolean).join(", ")}{"\n"}{selectedMarket.description}</Text>}
+        </View>}
         <View style={styles.searchBox}>
           <Ionicons name="search-outline" size={19} color={COLORS.muted} />
           <TextInput
@@ -1516,7 +1544,7 @@ export default function MarketplaceScreen() {
           })}
         </ScrollView>
 
-        {featuredProducts.length > 0 && selectedCategory === "All" && !searchText.trim() ? (
+        {!selectedMarket && featuredProducts.length > 0 && selectedCategory === "All" && !searchText.trim() ? (
           <View style={styles.featuredSection}>
             <View style={styles.sectionTitleRow}>
               <View>

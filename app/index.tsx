@@ -618,6 +618,10 @@ export default function HomeScreen() {
               color={ui.greenDark}
             />
 
+            <TouchableOpacity onPress={() => router.push("/markets/manage" as any)} style={{padding:16, backgroundColor:ui.greenDark, borderRadius:16}}>
+              <Text style={{color:"white",fontWeight:"800",textAlign:"center"}}>Market manager sign in and registration</Text>
+            </TouchableOpacity>
+
             <PortalCard
               icon="trail-sign-outline"
               title="Freight Connect"

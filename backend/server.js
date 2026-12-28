@@ -1,3 +1,4 @@
+﻿require("dotenv").config({ path: require("path").resolve(__dirname, "../.env") });
 // backend/server.js
 
 require("dotenv").config();
@@ -151,6 +152,11 @@ app.use("/payments", (req, res, next) => {
 ===================================================== */
 
 app.use(express.json({ limit: "10mb" }));
+
+app.use(
+  "/vendor-manager",
+  require("./routes/vendor_manager_stage1")
+);
 
 /* =====================================================
    HEALTH
@@ -588,3 +594,4 @@ app.listen(PORT, "0.0.0.0", () => {
   console.log(`Farm2Home backend running on port ${PORT}`);
   console.log(`Production API URL: ${API_BASE_URL}`);
 });
+
