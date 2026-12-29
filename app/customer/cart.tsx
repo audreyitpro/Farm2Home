@@ -1399,7 +1399,7 @@ export default function CustomerCart() {
 
           <SummaryLine label="Subtotal" value={money(subtotal)} />
 
-          <SummaryLine label="Farm2Home Service Fee (6%)" value={money(serviceFee)} />
+          <SummaryLine label="Farm2Home Service Fee (8%, $1.49 minimum)" value={money(serviceFee)} />
 
           <SummaryLine label="Estimated Delivery" value={money(estimatedDelivery)} />
 

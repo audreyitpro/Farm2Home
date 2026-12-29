@@ -5,8 +5,8 @@ const express = require("express");
 const fs = require("node:fs");
 const vm = require("node:vm");
 
-test("6% of combined merchandise, rounded once to cents, no minimum or cap", () => {
-  for (const [subtotal, fee] of [[0,0],[0.25,0.02],[10,0.60],[19.99,1.20],[50,3],[250,15]]) {
+test("8% of combined merchandise, rounded once to cents, $1.49 minimum and no cap", () => {
+  for (const [subtotal, fee] of [[0,0],[0.01,1.49],[10,1.49],[18.62,1.49],[18.68,1.49],[18.69,1.50],[19.99,1.60],[50,4],[250,20],[1000,80]]) {
     assert.equal(customerFee(subtotal), fee);
   }
 });
@@ -54,11 +54,11 @@ test("marketplace checkout controls the fee and rejects customer subscriptions",
   });
   assert.equal(response.status,200,await response.text());
   assert.equal(session.mode,"payment");
-  assert.equal(saved.service_fee,3);
+  assert.equal(saved.service_fee,4);
   assert.equal(saved.stripe_session_id,"cs_test");
-  assert.equal(saved.total,90);
+  assert.equal(saved.total,91);
   const fees = session.line_items.filter(line => /Service Fee/.test(line.price_data.product_data.name));
   assert.equal(fees.length,1);
-  assert.equal(fees[0].price_data.unit_amount,300);
-  assert.equal(session.line_items.reduce((sum,line)=>sum+line.quantity*line.price_data.unit_amount,0),9000);
+  assert.equal(fees[0].price_data.unit_amount,400);
+  assert.equal(session.line_items.reduce((sum,line)=>sum+line.quantity*line.price_data.unit_amount,0),9100);
 });

@@ -985,7 +985,7 @@ export default function CustomerCheckout() {
               <Text style={styles.heroBadge}>Secure Stripe Payment</Text>
               <Text style={styles.heroTitle}>Complete your Farm2Home order</Text>
               <Text style={styles.heroText}>
-                Farm2Home keeps a 6% service fee on merchandise and farmer payouts are split by Stripe Connect account.
+                Farm2Home keeps a 8% service fee ($1.49 minimum) on merchandise and farmer payouts are split by Stripe Connect account.
               </Text>
             </View>
           </View>
@@ -1140,7 +1140,7 @@ export default function CustomerCheckout() {
             <Text style={styles.summaryTitle}>Payment Summary</Text>
 
             <SummaryLine label="Subtotal" value={subtotal} />
-            <SummaryLine label="Farm2Home Service Fee (6%)" value={serviceFee} />
+            <SummaryLine label="Farm2Home Service Fee (8%, $1.49 minimum)" value={serviceFee} />
             <SummaryLine label="Delivery Fee" value={deliveryFee} />
 
             {freightHandlingFee > 0 ? (

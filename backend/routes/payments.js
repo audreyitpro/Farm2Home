@@ -34,14 +34,14 @@ const supabase =
 |
 | CUSTOMER:
 | - No monthly customer membership.
-| - Pays one 6% Farm2Home service fee per marketplace checkout.
+| - Pays one 8% Farm2Home service fee per marketplace checkout.
 |
 | FARMER:
 | - Farmer marketplace commission is 4% of that farmer's product subtotal.
 | - Farmer receives 96% of product subtotal.
 |
 | IMPORTANT:
-| - 6% customer service fee is NOT transferred to farmer.
+| - 8% customer service fee is NOT transferred to farmer.
 | - Delivery fee is NOT automatically included in farmer payout.
 | - Freight handling fee is NOT automatically included in farmer payout.
 | - Driver tip is NOT automatically included in farmer payout.
@@ -49,7 +49,7 @@ const supabase =
 */
 
 const FARMER_PLATFORM_FEE_RATE = 0.04;
-const { CUSTOMER_FEE_PERCENT, customerFee } = require("../customerFee");
+const { CUSTOMER_FEE_PERCENT, CUSTOMER_FEE_MIN_CENTS, customerFee } = require("../customerFee");
 const FARMER_ACTIVATION_GRACE_DAYS = 60;
 
 function clean(value) {
@@ -2030,7 +2030,7 @@ async function createSubscriptionCheckout(req, res) {
     const role = roleName(body.role || body.planType);
     const planType = roleName(body.planType || role);
     if (role === "customer" || planType === "customer") {
-      return res.status(410).json({ success: false, error: "Customer accounts are free. A 6% service fee applies at checkout." });
+      return res.status(410).json({ success: false, error: "Customer accounts are free. A 8% service fee ($1.49 minimum) applies at checkout." });
     }
     const roleId = getRoleIdFromBody(body, role);
 
@@ -3113,7 +3113,7 @@ async function saveMarketplaceTransfers(
 | Farmer platform fee 4% = $4.00
 | Farmer transfer = $96.00
 |
-| The customer's separate 6% Farm2Home service fee is never included
+| The customer's separate 8% Farm2Home service fee is never included
 | in split.subtotal and therefore is not transferred to the farmer.
 |
 */
@@ -3773,7 +3773,7 @@ async function updateMarketplaceOrderPaid(session) {
    * createStripeTransfersForMarketplaceOrder() calculates the farmer's
    * transfer from split.subtotal.
    *
-   * The customer service fee (6%) is not part of the farmer split.
+   * The customer service fee (8%) is not part of the farmer split.
    */
 
   const transfers =
@@ -3937,6 +3937,7 @@ router.get("/health", (req, res) => {
     customerMonthlyMembershipEnabled: false,
 
     customerCheckoutServiceFeeRate: CUSTOMER_FEE_PERCENT / 100,
+    customerCheckoutServiceFeeMinimumCents: CUSTOMER_FEE_MIN_CENTS,
 
     farmerPlatformFeeRate:
       FARMER_PLATFORM_FEE_RATE,
@@ -4042,7 +4043,7 @@ router.post(
 /*
  * Customer monthly membership has been removed.
  *
- * Customers now pay the 6% Farm2Home service fee
+ * Customers now pay the 8% Farm2Home service fee
  * during marketplace checkout.
  */
 
@@ -4052,7 +4053,7 @@ router.post(
     return res.status(410).json({
       success: false,
       error:
-        "Customer monthly memberships are no longer used. Customers pay a 6% service fee at marketplace checkout.",
+        "Customer monthly memberships are no longer used. Customers pay a 8% service fee ($1.49 minimum) at marketplace checkout.",
     });
   }
 );
@@ -4121,7 +4122,7 @@ router.post(
 | CUSTOMER PAYMENT:
 |
 | Product subtotal
-| + 6% Farm2Home customer service fee
+| + 8% Farm2Home customer service fee
 | + delivery fee (when applicable)
 | + freight handling fee (when applicable)
 | + driver tip (when applicable)
@@ -4131,7 +4132,7 @@ router.post(
 | Farmer product subtotal
 | - 4% farmer platform fee
 |
-| The 6% customer service fee is NOT included in farmer payout.
+| The 8% customer service fee is NOT included in farmer payout.
 |
 */
 
@@ -4665,7 +4666,7 @@ router.post(
         );
 
       /*
-       * CUSTOMER 6% SERVICE FEE
+       * CUSTOMER 8% SERVICE FEE
        *
        * This is a separate Stripe Checkout line item.
        *
@@ -4682,7 +4683,7 @@ router.post(
 
             product_data: {
               name:
-                "Farm2Home Service Fee (6%)",
+                "Farm2Home Service Fee (8%, $1.49 minimum)",
             },
 
             unit_amount:
@@ -4850,7 +4851,7 @@ router.post(
         subtotal,
 
         /*
-         * Customer pays 6% of the merchandise subtotal.
+         * Customer pays 8% of the merchandise subtotal.
          */
         serviceFee,
 

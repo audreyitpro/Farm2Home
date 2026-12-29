@@ -32,7 +32,7 @@ import { supabase } from "../data/supabaseClient";
  * - No membership-status requirement for Marketplace access.
  * - Customer signs in with Supabase Auth.
  * - A customer profile must exist and account_active must not be false.
- * - The 6% Farm2Home service fee is applied at checkout, not login.
+ * - The 8% Farm2Home service fee ($1.49 minimum) is applied at checkout, not login.
  */
 
 
@@ -118,8 +118,8 @@ function buildCustomerSession(row: any): CustomerRecord & Record<string, any> {
     customerMembershipPaid: false,
     customer_membership_paid: false,
 
-    customerServiceFeeRate: 0.06,
-    customer_service_fee_rate: 0.06,
+    customerServiceFeeRate: 0.08,
+    customer_service_fee_rate: 0.08,
     updatedAt: row?.updated_at || new Date().toISOString(),
     updated_at: row?.updated_at || new Date().toISOString(),
   };
@@ -459,7 +459,7 @@ export default function CustomerLoginScreen() {
               <View style={{ flex: 1 }}>
                 <Text style={styles.noticeTitle}>No Monthly Customer Subscription</Text>
                 <Text style={styles.noticeText}>
-                  Customers can browse and shop without a monthly membership. A 6% Farm2Home service fee is applied
+                  Customers can browse and shop without a monthly membership. A 8% Farm2Home service fee ($1.49 minimum) is applied
                   only when you complete an order.
                 </Text>
               </View>
@@ -567,7 +567,7 @@ export default function CustomerLoginScreen() {
             <View style={styles.feeRow}>
               <Text style={styles.feeLabel}>Farm2Home Service Fee</Text>
               <Text style={styles.feeValue}>
-                6% of item subtotal
+                8% of item subtotal ($1.49 minimum)
               </Text>
             </View>
 

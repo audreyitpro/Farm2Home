@@ -381,7 +381,7 @@ app.post("/create-marketplace-checkout", async (req, res) => {
         price_data: {
           currency: "usd",
           product_data: {
-            name: "Farm2Home Marketplace Service Fee (6%)",
+            name: "Farm2Home Marketplace Service Fee (8%, $1.49 minimum)",
           },
           unit_amount: toCents(serviceFee),
         },

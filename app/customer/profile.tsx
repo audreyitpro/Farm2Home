@@ -1301,7 +1301,7 @@ export default function CustomerProfile() {
           <View style={styles.metricsRow}>
             <StatCard
               label="Service Fee"
-              value="6%"
+              value="8%"
               tone="green"
             />
 
@@ -1334,7 +1334,7 @@ export default function CustomerProfile() {
 
             <InfoLine
               label="Transaction Service Fee"
-              value="6% of item subtotal"
+              value="8% of item subtotal ($1.49 minimum)"
             />
 
 
@@ -1366,7 +1366,7 @@ export default function CustomerProfile() {
               >
                 No monthly membership is
                 required. Farm2Home Direct
-                adds a 6% service fee on merchandise to
+                adds a 8% service fee ($1.49 minimum) on merchandise to
                 each completed customer
                 checkout transaction.
               </Text>

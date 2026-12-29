@@ -171,7 +171,7 @@ export default function FarmerOrders() {
           <View style={styles.line}><Text style={styles.muted}>Product subtotal</Text><Text style={styles.bold}>{currency(o.subtotal)}</Text></View>
           <View style={styles.line}><Text style={styles.muted}>Platform commission (4%)</Text><Text style={styles.bold}>−{currency(o.platformFee)}</Text></View>
           <View style={styles.line}><Text style={styles.bold}>Estimated farmer payout</Text><Text style={styles.payout}>{currency(o.farmerPayout)}</Text></View>
-          <Text style={styles.note}>The customer's 6% checkout service fee is charged once on the combined parent order, not once per farmer.</Text>
+          <Text style={styles.note}>The customer's 8% checkout service fee ($1.49 minimum) is charged once on the combined parent order, not once per farmer.</Text>
           {!!o.window&&<Text style={styles.info}>Fulfillment window: {o.window}</Text>}
           {!!o.address&&<Text style={styles.info}>{o.method==='pickup'?'Pickup location':'Fulfillment address'}: {o.address}</Text>}
           {o.method==='shipping'&&!!o.trackingNumber&&<Text style={styles.info}>Tracking: {o.carrier} {o.trackingNumber}</Text>}

@@ -1208,7 +1208,7 @@ export default function CustomerRegister() {
     if (step === 3) {
       return (
         <View>
-          <SectionTitle title="Free customer account" subtitle="No monthly charge. A 6% service fee applies to the merchandise subtotal at checkout." />
+          <SectionTitle title="Free customer account" subtitle="No monthly charge. A 8% service fee ($1.49 minimum) applies to the merchandise subtotal at checkout." />
           <ActionButton title="Save profile and continue" subtitle="Next, review the platform agreement." icon="save-outline" loading={saving} onPress={saveCustomerProfileOnly} />
         </View>
       );
