@@ -5,7 +5,6 @@ import {
   ActivityIndicator,
   Alert,
   KeyboardAvoidingView,
-  Linking,
   Platform,
   SafeAreaView,
   ScrollView,
@@ -18,23 +17,14 @@ import {
 } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { router, useLocalSearchParams } from "expo-router";
-import * as WebBrowser from "expo-web-browser";
 import { Ionicons } from "@expo/vector-icons";
 
-import { API_BASE_URL, APP_URL } from "../config/api";
 import { supabase } from "../data/supabaseClient";
 
 /**
  * Customer registration using the same Fina/Freight UI pattern.
  *
- * Customer access rules:
- * - customer profile exists
- * - stripe_customer_id starts with cus_
- * - stripe_subscription_id/subscription_id starts with sub_
- * - subscription_status is active, trialing, or past_due
- *
- * DO NOT require account_id for customer cart/checkout/marketplace access.
- * DO NOT use Stripe Connect for customers.
+ * Customers register for free and review the platform agreement.
  */
 
 const COLORS = {
@@ -59,13 +49,13 @@ const COLORS = {
 const SECURITY_QUESTIONS = [
   "What was the name of your first pet?",
   "What city were you born in?",
-  "What is your mother’s maiden name?",
+  "What is your motherâ€™s maiden name?",
   "What was the name of your elementary school?",
   "What was your first car?",
   "What is your favorite food?",
   "What was the name of your childhood best friend?",
   "What street did you grow up on?",
-  "What is your favorite teacher’s name?",
+  "What is your favorite teacherâ€™s name?",
   "What is your favorite color?",
 ];
 
@@ -73,7 +63,7 @@ const STEPS = [
   { key: "account", title: "Account", icon: "person-outline" },
   { key: "delivery", title: "Delivery", icon: "location-outline" },
   { key: "security", title: "Security", icon: "key-outline" },
-  { key: "stripe", title: "Stripe", icon: "card-outline" },
+  { key: "save", title: "Save profile", icon: "save-outline" },
   { key: "legal", title: "Legal", icon: "document-text-outline" },
   { key: "review", title: "Review", icon: "checkmark-done-outline" },
 ] as const;
@@ -100,18 +90,10 @@ type CustomerRecord = {
   preferred_delivery_option?: string | null;
 
   account_active: boolean;
-  customer_membership_paid: boolean;
-  subscription_status: string;
-  membership_status: string;
   application_complete: boolean;
   application_submitted: boolean;
   submitted_at?: string | null;
 
-  stripe_id?: string | null;
-  stripe_customer_id?: string | null;
-  stripe_subscription_id?: string | null;
-  subscription_id?: string | null;
-  stripe_checkout_session_id?: string | null;
 
   security_question_1?: string;
   security_answer_1?: string | null;
@@ -127,6 +109,11 @@ type CustomerRecord = {
   updated_at?: string;
 };
 
+function showNotice(title: string, message: string, buttons?: Parameters<typeof Alert.alert>[2]) {
+  if (Platform.OS === "web" && !buttons) window.alert(message);
+  else Alert.alert(title, message, buttons);
+}
+
 function clean(value: any) {
   return String(value ?? "").trim();
 }
@@ -139,139 +126,16 @@ function normalizeAnswer(value: any) {
   return normalize(value);
 }
 
-function isStripeCustomerId(value: any) {
-  return clean(value).startsWith("cus_");
-}
-
-function isStripeSubscriptionId(value: any) {
-  return clean(value).startsWith("sub_");
-}
-
-function isStripeConnectAccountId(value: any) {
-  return clean(value).startsWith("acct_");
-}
-
-function isValidCustomerSubscriptionStatus(value: any) {
-  return ["active", "trialing", "past_due"].includes(String(value || "").toLowerCase());
-}
-
-function pickStripeCustomerId(...values: any[]) {
-  const found = values.find((value) => isStripeCustomerId(value));
-  return found ? clean(found) : "";
-}
-
-function pickStripeSubscriptionId(...values: any[]) {
-  const found = values.find((value) => isStripeSubscriptionId(value));
-  return found ? clean(found) : "";
-}
-
-function maskId(value: string, fallback = "Missing") {
-  const id = clean(value);
-  if (!id) return fallback;
-  if (id.length <= 14) return id;
-  return `${id.slice(0, 8)}...${id.slice(-5)}`;
-}
-
 function fallbackCustomerAccountId() {
   const stamp = Date.now().toString().slice(-6);
   return `Customer_${stamp}`;
-}
-
-function removeBadAcctFromCustomerId(value: any) {
-  return isStripeConnectAccountId(value) ? "" : clean(value);
-}
-
-async function parseApiResponse(response: Response) {
-  const text = await response.text();
-
-  try {
-    return text ? JSON.parse(text) : {};
-  } catch {
-    return { success: false, error: text || "Invalid backend response." };
-  }
-}
-
-function getStripeLaunchUrl(data: any) {
-  return clean(
-    data?.url ||
-      data?.checkoutUrl ||
-      data?.checkout_url ||
-      data?.sessionUrl ||
-      data?.session_url ||
-      data?.checkoutSessionUrl ||
-      data?.checkout_session_url ||
-      data?.paymentUrl ||
-      data?.payment_url ||
-      data?.link ||
-      data?.data?.url ||
-      data?.result?.url
-  );
-}
-
-async function openStripeUrl(url: string) {
-  const finalUrl = clean(url);
-
-  console.log("OPEN STRIPE URL:", finalUrl);
-
-  if (!finalUrl || !finalUrl.startsWith("http")) {
-    Alert.alert("Stripe Error", "No valid Stripe checkout URL returned.");
-    return;
-  }
-
-  if (Platform.OS === "web") {
-    window.location.assign(finalUrl);
-    return;
-  }
-
-  try {
-    const result = await WebBrowser.openBrowserAsync(finalUrl);
-    console.log("STRIPE BROWSER RESULT:", result);
-
-    if (result?.type === "cancel" || result?.type === "dismiss") {
-      await Linking.openURL(finalUrl);
-    }
-  } catch (browserError) {
-    console.log("WebBrowser open failed, trying Linking:", browserError);
-
-    const canOpen = await Linking.canOpenURL(finalUrl);
-    if (!canOpen) {
-      Alert.alert("Stripe Error", "This device cannot open the Stripe URL.");
-      return;
-    }
-
-    await Linking.openURL(finalUrl);
-  }
 }
 
 function buildCustomerSession(row: any) {
   const id = clean(row?.id || row?.customer_id || row?.customerId);
   const accountId = clean(row?.account_id || row?.accountId);
 
-  const stripeCustomerId = pickStripeCustomerId(
-    row?.stripe_customer_id,
-    row?.stripeCustomerId,
-    row?.stripe_id,
-    row?.stripeId
-  );
-
-  const stripeSubscriptionId = pickStripeSubscriptionId(
-    row?.stripe_subscription_id,
-    row?.stripeSubscriptionId,
-    row?.subscription_id,
-    row?.subscriptionId
-  );
-
-  const subscriptionStatus = clean(
-    row?.subscription_status ||
-      row?.subscriptionStatus ||
-      (stripeSubscriptionId ? "active" : "pending_payment")
-  );
-
-  const active =
-    Boolean(id) &&
-    isStripeCustomerId(stripeCustomerId) &&
-    isStripeSubscriptionId(stripeSubscriptionId) &&
-    isValidCustomerSubscriptionStatus(subscriptionStatus);
+  const active = Boolean(id) && row?.account_active !== false && row?.accountActive !== false;
 
   return {
     ...row,
@@ -301,26 +165,8 @@ function buildCustomerSession(row: any) {
     delivery_instructions: clean(row?.delivery_instructions),
     preferred_delivery_option: clean(row?.preferred_delivery_option || "delivery"),
 
-    stripeId: stripeCustomerId,
-    stripe_id: stripeCustomerId,
-    stripeCustomerId,
-    stripe_customer_id: stripeCustomerId,
-    stripeSubscriptionId,
-    stripe_subscription_id: stripeSubscriptionId,
-    subscriptionId: stripeSubscriptionId,
-    subscription_id: stripeSubscriptionId,
-
-    membershipStatus: active ? "active" : clean(row?.membership_status || row?.membershipStatus || "pending_payment"),
-    membership_status: active ? "active" : clean(row?.membership_status || row?.membershipStatus || "pending_payment"),
-
-    subscriptionStatus,
-    subscription_status: subscriptionStatus,
-
     accountActive: active,
     account_active: active,
-
-    customerMembershipPaid: active,
-    customer_membership_paid: active,
 
     applicationComplete: active,
     application_complete: active,
@@ -333,16 +179,6 @@ function buildCustomerSession(row: any) {
   };
 }
 
-function customerReadyForMarketplace(row: any) {
-  const customer = buildCustomerSession(row);
-
-  return Boolean(
-    customer.id &&
-      isStripeCustomerId(customer.stripe_customer_id) &&
-      isStripeSubscriptionId(customer.subscription_id) &&
-      isValidCustomerSubscriptionStatus(customer.subscription_status)
-  );
-}
 
 async function saveCurrentCustomer(customerAccount: any) {
   const session = buildCustomerSession(customerAccount);
@@ -355,7 +191,7 @@ async function saveCurrentCustomer(customerAccount: any) {
     ["userRole", "customer"],
     ["currentUserRole", "customer"],
     ["lastLoginRole", "customer"],
-    ["lastCustomerDashboardReady", customerReadyForMarketplace(session) ? "true" : "false"],
+    ["lastCustomerDashboardReady", session.account_active ? "true" : "false"],
   ]);
 }
 
@@ -423,9 +259,6 @@ export default function CustomerRegister() {
 
   const [step, setStep] = useState(0);
   const [saving, setSaving] = useState(false);
-  const [stripeLoading, setStripeLoading] = useState(false);
-  const [syncingStripe, setSyncingStripe] = useState(false);
-  const [processingReturn, setProcessingReturn] = useState(false);
   const [legalLoading, setLegalLoading] = useState(false);
   const [legalAccepted, setLegalAccepted] = useState(false);
   const [legalAcceptedAt, setLegalAcceptedAt] = useState("");
@@ -437,9 +270,6 @@ export default function CustomerRegister() {
   const [customerId, setCustomerId] = useState("");
   const [profileId, setProfileId] = useState("");
   const [accountId, setAccountId] = useState("");
-  const [stripeCustomerId, setStripeCustomerId] = useState("");
-  const [stripeSubscriptionId, setStripeSubscriptionId] = useState("");
-  const [subscriptionStatus, setSubscriptionStatus] = useState("");
 
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
@@ -471,60 +301,21 @@ export default function CustomerRegister() {
     [securityQuestion1, securityQuestion2, securityQuestion3]
   );
 
-  const setupStatus = useMemo(() => {
-    return [
-      {
-        label: "Customer Profile",
-        complete: Boolean(customerId),
-        value: customerId ? "Found" : "Missing",
-      },
-      {
-        label: "Stripe Customer",
-        complete: isStripeCustomerId(stripeCustomerId),
-        value: maskId(stripeCustomerId),
-      },
-      {
-        label: "Subscription",
-        complete: isStripeSubscriptionId(stripeSubscriptionId),
-        value: maskId(stripeSubscriptionId),
-      },
-      {
-        label: "Membership Status",
-        complete: isValidCustomerSubscriptionStatus(subscriptionStatus),
-        value: subscriptionStatus || "Missing",
-      },
-    ];
-  }, [customerId, stripeCustomerId, stripeSubscriptionId, subscriptionStatus]);
-
-  const setupScore = useMemo(() => setupStatus.filter((item) => item.complete).length, [setupStatus]);
-
-  const customerIsReady = useMemo(
-    () =>
-      customerReadyForMarketplace({
-        id: customerId,
-        stripe_customer_id: stripeCustomerId,
-        stripe_subscription_id: stripeSubscriptionId,
-        subscription_status: subscriptionStatus,
-      }),
-    [customerId, stripeCustomerId, stripeSubscriptionId, subscriptionStatus]
-  );
+  const customerIsReady = Boolean(customerId && legalAccepted);
+  const setupScore = Number(Boolean(customerId)) + Number(legalAccepted);
 
   useEffect(() => {
     loadSavedCustomer();
   }, []);
 
   useEffect(() => {
-    const stripeStatus = String(params?.stripe || params?.payment || "");
     const returnedCustomerId = String(params?.customerId || params?.customer_id || "");
     const returnedEmail = String(params?.email || "");
 
     if (returnedCustomerId) setCustomerId(returnedCustomerId);
     if (returnedEmail) setEmail(normalize(returnedEmail));
 
-    if (stripeStatus === "success") {
-      handleStripeSuccessReturn(returnedCustomerId);
-    }
-  }, [params?.stripe, params?.payment, params?.customerId, params?.customer_id, params?.email]);
+  }, [params?.customerId, params?.customer_id, params?.email]);
 
   function goNext() {
     setStep((prev) => Math.min(prev + 1, STEPS.length - 1));
@@ -534,23 +325,12 @@ export default function CustomerRegister() {
     setStep((prev) => Math.max(prev - 1, 0));
   }
 
-  async function goMarketplace() {
-    const { data: authData } = await supabase.auth.getUser();
-    const authId = clean(authData?.user?.id || customerId);
-    const legalOk = await requireLegalBeforeMarketplace(authId);
-    if (!legalOk) return;
-    router.replace("/customer/marketplace" as any);
-  }
-
   function hydrateCustomer(row: any) {
     const session = buildCustomerSession(row);
 
     if (session.id) setCustomerId(session.id);
     if (session.profile_id) setProfileId(session.profile_id);
     if (session.account_id) setAccountId(session.account_id);
-    if (session.stripe_customer_id) setStripeCustomerId(session.stripe_customer_id);
-    if (session.subscription_id) setStripeSubscriptionId(session.subscription_id);
-    if (session.subscription_status) setSubscriptionStatus(session.subscription_status);
 
     if (session.full_name) setFullName(session.full_name);
     if (session.email) setEmail(session.email);
@@ -576,44 +356,44 @@ export default function CustomerRegister() {
 
   function validateForm({ full = false }: { full?: boolean } = {}) {
     if (!fullName.trim() || !email.trim() || !phone.trim()) {
-      Alert.alert("Missing Info", "Please enter your name, email, and phone.");
+      showNotice("Missing Info", "Please enter your name, email, and phone.");
       setStep(0);
       return false;
     }
 
     if (!normalize(email).includes("@")) {
-      Alert.alert("Invalid Email", "Please enter a valid email address.");
+      showNotice("Invalid Email", "Please enter a valid email address.");
       setStep(0);
       return false;
     }
 
     if (!username.trim()) {
-      Alert.alert("Username Required", "Please create a username.");
+      showNotice("Username Required", "Please create a username.");
       setStep(0);
       return false;
     }
 
     if (normalize(username).length < 4) {
-      Alert.alert("Invalid Username", "Username must be at least 4 characters.");
+      showNotice("Invalid Username", "Username must be at least 4 characters.");
       setStep(0);
       return false;
     }
 
     if (!customerId) {
       if (!password.trim() || !confirmPassword.trim()) {
-        Alert.alert("Password Required", "Please create and confirm your password.");
+        showNotice("Password Required", "Please create and confirm your password.");
         setStep(0);
         return false;
       }
 
       if (password.trim().length < 6) {
-        Alert.alert("Weak Password", "Password must be at least 6 characters.");
+        showNotice("Weak Password", "Password must be at least 6 characters.");
         setStep(0);
         return false;
       }
 
       if (password.trim() !== confirmPassword.trim()) {
-        Alert.alert("Password Mismatch", "Passwords do not match.");
+        showNotice("Password Mismatch", "Passwords do not match.");
         setStep(0);
         return false;
       }
@@ -621,13 +401,13 @@ export default function CustomerRegister() {
 
     if (full) {
       if (!deliveryAddress.trim() || !deliveryCity.trim() || !deliveryState.trim() || !deliveryZip.trim()) {
-        Alert.alert("Delivery Info Required", "Please enter your delivery address, city, state, and ZIP.");
+        showNotice("Delivery Info Required", "Please enter your delivery address, city, state, and ZIP.");
         setStep(1);
         return false;
       }
 
       if (selectedQuestions.length !== 3 || new Set(selectedQuestions).size !== 3) {
-        Alert.alert("Security Required", "Please select 3 different security questions.");
+        showNotice("Security Required", "Please select 3 different security questions.");
         setStep(2);
         return false;
       }
@@ -638,7 +418,7 @@ export default function CustomerRegister() {
         (!securityAnswer3.trim() && !hasSavedSecurityAnswer3);
 
       if (missingSecurityAnswers) {
-        Alert.alert("Security Required", "Please answer all 3 security questions.");
+        showNotice("Security Required", "Please answer all 3 security questions.");
         setStep(2);
         return false;
       }
@@ -751,139 +531,6 @@ export default function CustomerRegister() {
     }
 
     return null;
-  }
-
-  async function getBestCustomerSubscription(
-    id?: string,
-    targetEmail?: string
-  ) {
-    const cleanId = clean(id);
-    const cleanEmail = normalize(targetEmail);
-    const candidates: any[] = [];
-
-    try {
-      if (cleanId) {
-        const byId = await supabase
-          .from("customer_subscriptions")
-          .select("*")
-          .eq("customer_id", cleanId)
-          .order("updated_at", { ascending: false })
-          .limit(10);
-
-        if (!byId.error && Array.isArray(byId.data)) {
-          candidates.push(...byId.data);
-        }
-
-        if (byId.error) {
-          console.log(
-            "customer_subscriptions lookup by id skipped:",
-            byId.error.message
-          );
-        }
-      }
-
-      if (cleanEmail) {
-        const byEmail = await supabase
-          .from("customer_subscriptions")
-          .select("*")
-          .eq("customer_email", cleanEmail)
-          .order("updated_at", { ascending: false })
-          .limit(10);
-
-        if (!byEmail.error && Array.isArray(byEmail.data)) {
-          const existingIds = new Set(candidates.map((row) => row.id));
-          candidates.push(
-            ...byEmail.data.filter((row) => !existingIds.has(row.id))
-          );
-        }
-
-        if (byEmail.error) {
-          console.log(
-            "customer_subscriptions lookup by email skipped:",
-            byEmail.error.message
-          );
-        }
-      }
-
-      if (!candidates.length) return null;
-
-      const fixed = candidates.map((row) => ({
-        ...row,
-        stripe_customer_id: removeBadAcctFromCustomerId(
-          row?.stripe_customer_id
-        ),
-      }));
-
-      const complete = fixed.find(
-        (row) =>
-          pickStripeCustomerId(row?.stripe_customer_id) &&
-          pickStripeSubscriptionId(row?.stripe_subscription_id) &&
-          isValidCustomerSubscriptionStatus(row?.subscription_status)
-      );
-
-      return complete || fixed[0];
-    } catch (error) {
-      console.log("customer_subscriptions lookup exception:", error);
-      return null;
-    }
-  }
-
-  function mergeCustomerAndSubscription(customer: any, subRow: any) {
-    const stripeCustomer = pickStripeCustomerId(
-      customer?.stripe_customer_id,
-      customer?.stripe_id,
-      subRow?.stripe_customer_id,
-      stripeCustomerId
-    );
-
-    const stripeSub = pickStripeSubscriptionId(
-      customer?.stripe_subscription_id,
-      customer?.subscription_id,
-      subRow?.stripe_subscription_id,
-      stripeSubscriptionId
-    );
-
-    const status = clean(
-      customer?.subscription_status ||
-        subRow?.subscription_status ||
-        subscriptionStatus ||
-        (stripeSub ? "active" : "pending_payment")
-    );
-
-    const active =
-      isStripeCustomerId(stripeCustomer) &&
-      isStripeSubscriptionId(stripeSub) &&
-      isValidCustomerSubscriptionStatus(status);
-
-    return {
-      ...customer,
-      id: clean(customer?.id || customer?.customer_id || subRow?.customer_id || customerId),
-      customer_id: clean(customer?.customer_id || customer?.id || subRow?.customer_id || customerId),
-      auth_user_id: clean(customer?.auth_user_id || customer?.id || subRow?.customer_id || customerId),
-      profile_id: clean(customer?.profile_id || customer?.id || subRow?.customer_id || customerId),
-      account_id: clean(customer?.account_id || accountId),
-      full_name: clean(customer?.full_name || customer?.name || subRow?.name || fullName),
-      name: clean(customer?.name || customer?.full_name || subRow?.name || fullName),
-      email: normalize(customer?.email || subRow?.customer_email || email),
-      phone: clean(customer?.phone || phone),
-      username: normalize(customer?.username || subRow?.username || username),
-      delivery_address: clean(customer?.delivery_address || deliveryAddress),
-      delivery_city: clean(customer?.delivery_city || deliveryCity),
-      delivery_state: clean(customer?.delivery_state || deliveryState),
-      delivery_zip: clean(customer?.delivery_zip || deliveryZip),
-      delivery_instructions: clean(customer?.delivery_instructions || deliveryInstructions),
-      preferred_delivery_option: clean(customer?.preferred_delivery_option || preferredDeliveryOption),
-      stripe_id: stripeCustomer || null,
-      stripe_customer_id: stripeCustomer || null,
-      stripe_subscription_id: stripeSub || null,
-      subscription_id: stripeSub || null,
-      subscription_status: status,
-      membership_status: active ? "active" : "pending_payment",
-      customer_membership_paid: active,
-      account_active: active,
-      application_complete: active,
-      application_submitted: active,
-    };
   }
 
   async function saveProfileSafely(payload: any) {
@@ -1037,307 +684,6 @@ export default function CustomerRegister() {
     return data;
   }
 
-  async function cleanBadCustomerSubscriptionAcct(
-    customerEmail?: string,
-    id?: string
-  ) {
-    const normalizedEmail = normalize(customerEmail);
-
-    try {
-      if (id) {
-        const { error } = await supabase
-          .from("customer_subscriptions")
-          .update({
-            stripe_customer_id: null,
-            stripe_subscription_id: null,
-            subscription_status: "pending_payment",
-            updated_at: new Date().toISOString(),
-          })
-          .eq("customer_id", id)
-          .like("stripe_customer_id", "acct_%");
-
-        if (error) {
-          console.log(
-            "clean bad customer subscription by id skipped:",
-            error.message
-          );
-        }
-      }
-
-      if (normalizedEmail) {
-        const { error } = await supabase
-          .from("customer_subscriptions")
-          .update({
-            stripe_customer_id: null,
-            stripe_subscription_id: null,
-            subscription_status: "pending_payment",
-            updated_at: new Date().toISOString(),
-          })
-          .eq("customer_email", normalizedEmail)
-          .like("stripe_customer_id", "acct_%");
-
-        if (error) {
-          console.log(
-            "clean bad customer subscription by email skipped:",
-            error.message
-          );
-        }
-      }
-    } catch (error) {
-      console.log("clean bad customer_subscriptions exception:", error);
-    }
-  }
-
-  async function upsertCustomerSubscriptionRow(customer: any) {
-    const id = clean(
-      customer?.id || customer?.customer_id || customer?.customerId
-    );
-    const customerEmail = normalize(
-      customer?.email || customer?.customer_email
-    );
-    const stripeCustomer = pickStripeCustomerId(
-      customer?.stripe_customer_id,
-      customer?.stripe_id,
-      customer?.stripeCustomerId
-    );
-    const stripeSub = pickStripeSubscriptionId(
-      customer?.stripe_subscription_id,
-      customer?.subscription_id,
-      customer?.stripeSubscriptionId,
-      customer?.subscriptionId
-    );
-
-    if (!id && !customerEmail) return;
-
-    await cleanBadCustomerSubscriptionAcct(customerEmail, id);
-
-    const now = new Date().toISOString();
-    const status = clean(
-      customer?.subscription_status ||
-        (stripeSub ? "active" : "pending_payment")
-    );
-
-    const payload = {
-      customer_id: id,
-      customer_email: customerEmail,
-      name: clean(customer?.full_name || customer?.name),
-      username: normalize(customer?.username),
-      stripe_customer_id: stripeCustomer || null,
-      stripe_subscription_id: stripeSub || null,
-      subscription_status: status,
-      current_period_end: customer?.current_period_end || null,
-      updated_at: now,
-    };
-
-    try {
-      let existingId = "";
-
-      if (id) {
-        const byId = await supabase
-          .from("customer_subscriptions")
-          .select("id")
-          .eq("customer_id", id)
-          .limit(1)
-          .maybeSingle();
-
-        if (!byId.error && byId.data?.id) {
-          existingId = byId.data.id;
-        }
-      }
-
-      if (!existingId && customerEmail) {
-        const byEmail = await supabase
-          .from("customer_subscriptions")
-          .select("id")
-          .eq("customer_email", customerEmail)
-          .limit(1)
-          .maybeSingle();
-
-        if (!byEmail.error && byEmail.data?.id) {
-          existingId = byEmail.data.id;
-        }
-      }
-
-      if (existingId) {
-        const { error } = await supabase
-          .from("customer_subscriptions")
-          .update(payload)
-          .eq("id", existingId);
-
-        if (error) {
-          console.log(
-            "customer_subscriptions update skipped:",
-            error.message
-          );
-        }
-        return;
-      }
-
-      const { error } = await supabase
-        .from("customer_subscriptions")
-        .insert({
-          ...payload,
-          created_at: now,
-        });
-
-      if (error) {
-        console.log(
-          "customer_subscriptions insert skipped:",
-          error.message
-        );
-      }
-    } catch (error) {
-      console.log("customer_subscriptions skipped:", error);
-    }
-  }
-
-  async function syncCustomerSubscriptionToTables(customerIdValue: string, localCustomer?: any) {
-    const customerRow = await findCustomerByIdOrEmail(customerIdValue, localCustomer?.email || email);
-    const subRow = await getBestCustomerSubscription(
-      customerIdValue,
-      customerRow?.email || localCustomer?.email || email
-    );
-
-    let backendSync: any = null;
-
-    try {
-      const response = await fetch(`${API_BASE_URL}/payments/sync-stripe-by-email`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          role: "customer",
-          email: normalize(customerRow?.email || localCustomer?.email || email),
-          name: customerRow?.name || customerRow?.full_name || localCustomer?.name || fullName,
-          username: normalize(customerRow?.username || localCustomer?.username || username),
-          userId: customerIdValue,
-          customerId: customerIdValue,
-          customer_id: customerIdValue,
-        }),
-      });
-
-      const json = await parseApiResponse(response);
-      console.log("CUSTOMER BACKEND STRIPE SYNC RESPONSE:", json);
-
-      if (response.ok && json.success) backendSync = json;
-    } catch (error) {
-      console.log("backend customer stripe sync skipped:", error);
-    }
-
-    const merged = mergeCustomerAndSubscription(customerRow || localCustomer || {}, {
-      ...(subRow || {}),
-      stripe_customer_id: pickStripeCustomerId(
-        subRow?.stripe_customer_id,
-        backendSync?.stripeCustomerId,
-        backendSync?.stripe_customer_id
-      ),
-      stripe_subscription_id: pickStripeSubscriptionId(
-        subRow?.stripe_subscription_id,
-        backendSync?.stripeSubscriptionId,
-        backendSync?.stripe_subscription_id
-      ),
-      subscription_status:
-        subRow?.subscription_status ||
-        backendSync?.subscriptionStatus ||
-        backendSync?.subscription_status,
-    });
-
-    const stripeCustomer = pickStripeCustomerId(
-      merged.stripe_customer_id,
-      backendSync?.stripeCustomerId,
-      backendSync?.stripe_customer_id
-    );
-
-    const stripeSub = pickStripeSubscriptionId(
-      merged.subscription_id,
-      backendSync?.stripeSubscriptionId,
-      backendSync?.stripe_subscription_id
-    );
-
-    const finalStatus = clean(
-      backendSync?.subscriptionStatus ||
-        backendSync?.subscription_status ||
-        merged.subscription_status ||
-        (stripeSub ? "active" : "pending_payment")
-    );
-
-    const active =
-      isStripeCustomerId(stripeCustomer) &&
-      isStripeSubscriptionId(stripeSub) &&
-      isValidCustomerSubscriptionStatus(finalStatus);
-
-    const updatePayload = {
-      stripe_id: stripeCustomer || null,
-      stripe_customer_id: stripeCustomer || null,
-      stripe_subscription_id: stripeSub || null,
-      subscription_id: stripeSub || null,
-      subscription_status: finalStatus,
-      membership_status: active ? "active" : "pending_payment",
-      customer_membership_paid: active,
-      account_active: active,
-      application_complete: active,
-      application_submitted: active,
-      submitted_at: active ? new Date().toISOString() : null,
-      updated_at: new Date().toISOString(),
-    };
-
-    const { data, error } = await supabase
-      .from("customers")
-      .update(updatePayload)
-      .eq("id", customerIdValue)
-      .select("*")
-      .maybeSingle();
-
-    if (error) {
-      console.log("customers stripe update error:", error.message);
-      return merged;
-    }
-
-    const finalCustomer = buildCustomerSession(data || { ...merged, ...updatePayload });
-
-    await upsertCustomerSubscriptionRow(finalCustomer);
-    await saveCurrentCustomer(finalCustomer);
-    hydrateCustomer(finalCustomer);
-
-    return finalCustomer;
-  }
-
-  async function retrieveMissingStripeInfo(showAlert = true, overrideCustomerId?: string) {
-    try {
-      setSyncingStripe(true);
-
-      const id = clean(overrideCustomerId || customerId || String(params?.customerId || params?.customer_id || ""));
-      const emailValue = normalize(email || String(params?.email || ""));
-
-      let customerRow = await findCustomerByIdOrEmail(id, emailValue);
-      let subRow = await getBestCustomerSubscription(customerRow?.id || id, customerRow?.email || emailValue);
-
-      if (!customerRow && !subRow) {
-        if (showAlert) Alert.alert("Not Found", "No customer or Stripe subscription record was found.");
-        return null;
-      }
-
-      const finalCustomerId = clean(customerRow?.id || subRow?.customer_id || id);
-
-      if (!finalCustomerId) {
-        if (showAlert) Alert.alert("Missing Customer", "Customer ID could not be found.");
-        return null;
-      }
-
-      const synced = await syncCustomerSubscriptionToTables(finalCustomerId, customerRow || subRow);
-
-      if (showAlert) {
-        Alert.alert("Stripe Info Retrieved", "Customer Stripe information was synced and saved.");
-      }
-
-      return synced;
-    } catch (error: any) {
-      if (showAlert) Alert.alert("Retrieve Error", error?.message || "Unable to retrieve Stripe information.");
-      return null;
-    } finally {
-      setSyncingStripe(false);
-    }
-  }
-
   async function loadLegalAcceptance(userId?: string) {
     const id = clean(userId);
     if (!id) return null;
@@ -1373,7 +719,7 @@ export default function CustomerRegister() {
     if (legalLoading) return;
 
     if (!ackAgreement || !ackPlatformRole || !ackTermsPrivacy) {
-      Alert.alert(
+      showNotice(
         "Acknowledgment Required",
         "You must select all three Legal & Agreements acknowledgments before continuing."
       );
@@ -1433,7 +779,7 @@ export default function CustomerRegister() {
         ["farm2homeLegalAgreementRole", "customer"],
       ]);
 
-      Alert.alert(
+      showNotice(
         "Agreement Accepted",
         `Farm2Home Direct Platform Agreement Version ${LEGAL_AGREEMENT_VERSION} was accepted on ${formatLegalDate(
           data.accepted_at
@@ -1443,7 +789,7 @@ export default function CustomerRegister() {
       setStep(5);
     } catch (error: any) {
       console.log("Customer legal acceptance error:", error);
-      Alert.alert(
+      showNotice(
         "Agreement Error",
         error?.message || "Unable to save your Legal & Agreements acknowledgment."
       );
@@ -1460,7 +806,7 @@ export default function CustomerRegister() {
     if (acceptance) return true;
 
     setStep(4);
-    Alert.alert(
+    showNotice(
       "Legal Agreement Required",
       "You must review and accept the Farm2Home Direct Platform Agreement before proceeding to the marketplace."
     );
@@ -1512,67 +858,12 @@ export default function CustomerRegister() {
       if (!lookupId && !lookupEmail) return;
 
       const dbCustomer = await findCustomerByIdOrEmail(lookupId, lookupEmail);
-      const subRow = await getBestCustomerSubscription(
-        dbCustomer?.id || lookupId,
-        dbCustomer?.email || lookupEmail
-      );
-
-      if (dbCustomer || subRow) {
-        const merged = mergeCustomerAndSubscription(dbCustomer || {}, subRow || {});
-        hydrateCustomer(merged);
-        await saveCurrentCustomer(merged);
+      if (dbCustomer) {
+        hydrateCustomer(dbCustomer);
+        await saveCurrentCustomer(dbCustomer);
       }
     } catch (error) {
       console.log("loadSavedCustomer error:", error);
-    }
-  }
-
-  async function handleStripeSuccessReturn(returnedCustomerId?: string) {
-    if (processingReturn) return;
-
-    try {
-      setProcessingReturn(true);
-
-      const saved =
-        (await AsyncStorage.getItem("currentCustomer")) ||
-        (await AsyncStorage.getItem("farm2homeCurrentCustomer")) ||
-        (await AsyncStorage.getItem("pendingCustomer")) ||
-        (await AsyncStorage.getItem("currentUser"));
-
-      const localCustomer = saved ? JSON.parse(saved) : null;
-      const finalCustomerId =
-        clean(returnedCustomerId) ||
-        localCustomer?.id ||
-        localCustomer?.customerId ||
-        customerId;
-
-      if (!finalCustomerId) {
-        Alert.alert(
-          "Customer Not Found",
-          "Stripe payment completed, but the customer profile could not be found."
-        );
-        return;
-      }
-
-      const synced = await retrieveMissingStripeInfo(false, finalCustomerId);
-
-      if (synced && customerReadyForMarketplace(synced)) {
-        await markCustomerCompleteAndOpenMarketplace(synced.id);
-        return;
-      }
-
-      setStep(3);
-      Alert.alert(
-        "Payment Processing",
-        "Stripe returned, but the subscription may still be syncing. Tap Retrieve Missing Stripe Info."
-      );
-    } catch (error: any) {
-      Alert.alert(
-        "Stripe Return Error",
-        error?.message || "Unable to complete customer registration."
-      );
-    } finally {
-      setProcessingReturn(false);
     }
   }
 
@@ -1586,57 +877,21 @@ export default function CustomerRegister() {
       .maybeSingle();
 
     if (error) {
-      Alert.alert("Customer Error", error.message);
+      showNotice("Customer Error", error.message);
       return;
     }
 
     if (!customerRow) {
-      Alert.alert("Customer Missing", "Customer record was not found.");
+      showNotice("Customer Missing", "Customer record was not found.");
       return;
     }
 
-    const stripeCustomer = pickStripeCustomerId(customerRow.stripe_customer_id, customerRow.stripe_id);
-    const stripeSub = pickStripeSubscriptionId(customerRow.stripe_subscription_id, customerRow.subscription_id);
-    const status = clean(customerRow?.subscription_status || (stripeSub ? "active" : "pending_payment"));
-
-    const active =
-      isStripeCustomerId(stripeCustomer) &&
-      isStripeSubscriptionId(stripeSub) &&
-      isValidCustomerSubscriptionStatus(status);
-
-    if (!active) {
-      Alert.alert(
-        "Membership Required",
-        "A valid cus_ customer, sub_ subscription, and active/trialing/past_due status are required."
-      );
+    const { data } = await supabase.auth.getUser();
+    if (!data.user || (customerRow.auth_user_id || customerRow.id) !== data.user.id || customerRow.account_active === false) {
+      router.replace("/customer/login" as any);
       return;
     }
-
-    const completePayload = {
-      application_complete: true,
-      application_submitted: true,
-      submitted_at: now,
-      account_active: true,
-      customer_membership_paid: true,
-      membership_status: "active",
-      subscription_status: status,
-      updated_at: now,
-    };
-
-    await supabase.from("customers").update(completePayload).eq("id", customerIdValue);
-
-
-
-    const finalCustomer = buildCustomerSession({
-      ...customerRow,
-      ...completePayload,
-      stripe_customer_id: stripeCustomer,
-      stripe_id: stripeCustomer,
-      stripe_subscription_id: stripeSub,
-      subscription_id: stripeSub,
-    });
-
-    await upsertCustomerSubscriptionRow(finalCustomer);
+    const finalCustomer = buildCustomerSession(customerRow);
     await saveCurrentCustomer(finalCustomer);
 
     const legalOk = await requireLegalBeforeMarketplace(
@@ -1649,7 +904,7 @@ export default function CustomerRegister() {
 
   async function saveCustomerProfileOnly() {
     if (saving) return null;
-    if (!validateForm({ full: false })) return null;
+    if (!validateForm({ full: true })) return null;
 
     try {
       setSaving(true);
@@ -1657,12 +912,12 @@ export default function CustomerRegister() {
       const saved = await createOrUpdateCustomer();
 
       if (saved) {
-        Alert.alert("Saved", "Customer profile saved. You can now subscribe or open marketplace if already active.");
+        setStep(4);
       }
 
       return saved;
     } catch (error: any) {
-      Alert.alert("Save Error", error?.message || "Unable to save customer profile.");
+      showNotice("Save Error", error?.message || "Unable to save customer profile.");
       return null;
     } finally {
       setSaving(false);
@@ -1726,34 +981,11 @@ export default function CustomerRegister() {
       finalAccountId = await generateCustomerAccountId();
     }
 
-    const subRow = await getBestCustomerSubscription(finalCustomerId, cleanEmail);
-
-    const finalStripeCustomerId = pickStripeCustomerId(
-      stripeCustomerId,
-      existingCustomer?.stripe_customer_id,
-      existingCustomer?.stripe_id,
-      subRow?.stripe_customer_id
-    );
-
-    const finalStripeSubscriptionId = pickStripeSubscriptionId(
-      stripeSubscriptionId,
-      existingCustomer?.stripe_subscription_id,
-      existingCustomer?.subscription_id,
-      subRow?.stripe_subscription_id
-    );
-
-    const finalStatus = clean(
-      subscriptionStatus ||
-        existingCustomer?.subscription_status ||
-        subRow?.subscription_status ||
-        (finalStripeSubscriptionId ? "active" : "pending_payment")
-    );
-
-    const active =
-      isStripeCustomerId(finalStripeCustomerId) &&
-      isStripeSubscriptionId(finalStripeSubscriptionId) &&
-      isValidCustomerSubscriptionStatus(finalStatus);
-
+    const { data: verified } = await supabase.auth.getUser();
+    if (!verified.user || verified.user.id !== (existingCustomer?.auth_user_id || finalCustomerId)) {
+      throw new Error("Confirm your email and sign in to finish your customer profile.");
+    }
+    if (existingCustomer?.account_active === false) throw new Error("This customer account is disabled.");
     const customerPayload: CustomerRecord = {
       id: finalCustomerId,
       customer_id: finalCustomerId,
@@ -1775,19 +1007,10 @@ export default function CustomerRegister() {
       delivery_instructions: deliveryInstructions.trim() || existingCustomer?.delivery_instructions || null,
       preferred_delivery_option: preferredDeliveryOption || existingCustomer?.preferred_delivery_option || "delivery",
 
-      account_active: active,
-      customer_membership_paid: active,
-      subscription_status: finalStatus,
-      membership_status: active ? "active" : "pending_payment",
-      application_complete: active,
-      application_submitted: active,
-      submitted_at: active ? now : existingCustomer?.submitted_at || null,
-
-      stripe_id: finalStripeCustomerId || null,
-      stripe_customer_id: finalStripeCustomerId || null,
-      stripe_subscription_id: finalStripeSubscriptionId || null,
-      subscription_id: finalStripeSubscriptionId || null,
-      stripe_checkout_session_id: existingCustomer?.stripe_checkout_session_id || null,
+      account_active: true,
+      application_complete: true,
+      application_submitted: true,
+      submitted_at: existingCustomer?.submitted_at || now,
 
       security_question_1: securityQuestion1 || existingCustomer?.security_question_1 || "",
       security_answer_1: securityAnswer1.trim()
@@ -1814,7 +1037,6 @@ export default function CustomerRegister() {
       ...customerPayload,
       profile_id: clean(savedProfile?.id || customerPayload.profile_id),
     });
-    await upsertCustomerSubscriptionRow(customerRow);
 
     const finalSession = buildCustomerSession(customerRow);
 
@@ -1824,236 +1046,9 @@ export default function CustomerRegister() {
     return finalSession;
   }
 
-  async function startCustomerCheckout() {
-    if (stripeLoading) return;
-    if (!validateForm({ full: false })) return;
-
-    try {
-      setStripeLoading(true);
-
-      const restored = await retrieveMissingStripeInfo(false);
-      if (restored && customerReadyForMarketplace(restored)) {
-        Alert.alert("Membership Already Active", "Your customer subscription is already saved.");
-        await markCustomerCompleteAndOpenMarketplace(restored.id);
-        return;
-      }
-
-      const saved = restored?.id ? restored : await createOrUpdateCustomer();
-      if (!saved?.id) throw new Error("Customer profile did not save.");
-
-      const id = clean(saved.id);
-      const cleanEmail = normalize(saved.email);
-      const cleanFullName = clean(saved.full_name || saved.name || fullName);
-      const cleanUsername = normalize(saved.username || username);
-
-      const successUrl = `${APP_URL}/customer/register?stripe=success&customerId=${encodeURIComponent(
-        id
-      )}&email=${encodeURIComponent(cleanEmail)}`;
-
-      const cancelUrl = `${APP_URL}/customer/register?stripe=cancelled&customerId=${encodeURIComponent(
-        id
-      )}&email=${encodeURIComponent(cleanEmail)}`;
-
-      const response = await fetch(`${API_BASE_URL}/payments/create-customer-subscription-checkout`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          role: "customer",
-          planType: "customer",
-
-          userId: id,
-          customerId: id,
-          customer_id: id,
-          profileId: id,
-          authUserId: id,
-
-          accountId: saved.account_id || accountId || null,
-          account_id: saved.account_id || accountId || null,
-
-          customerEmail: cleanEmail,
-          customer_email: cleanEmail,
-          email: cleanEmail,
-
-          name: cleanFullName,
-          fullName: cleanFullName,
-          username: cleanUsername,
-
-          successUrl,
-          success_url: successUrl,
-          cancelUrl,
-          cancel_url: cancelUrl,
-
-          metadata: {
-            role: "customer",
-            customer_id: id,
-            account_id: saved.account_id || accountId || "",
-            customer_email: cleanEmail,
-            email: cleanEmail,
-            name: cleanFullName,
-            username: cleanUsername,
-          },
-        }),
-      });
-
-      const data = await parseApiResponse(response);
-      console.log("CUSTOMER STRIPE CHECKOUT RESPONSE:", data);
-
-      const checkoutUrl = data?.url || getStripeLaunchUrl(data);
-
-      if (!response.ok || (!data.success && !checkoutUrl && !data.alreadySubscribed)) {
-        console.log("CUSTOMER STRIPE ERROR RESPONSE:", data);
-        throw new Error(data.error || data.message || "Stripe checkout failed.");
-      }
-
-      if (data.alreadySubscribed) {
-        const stripeCustomer = pickStripeCustomerId(
-          data.stripeCustomerId,
-          data.stripe_customer_id,
-          data.customerId
-        );
-
-        const stripeSub = pickStripeSubscriptionId(
-          data.stripeSubscriptionId,
-          data.stripe_subscription_id,
-          data.subscriptionId,
-          data.subscription_id
-        );
-
-        const finalStatus = clean(data.subscriptionStatus || data.subscription_status || "active");
-
-        const active =
-          isStripeCustomerId(stripeCustomer) &&
-          isStripeSubscriptionId(stripeSub) &&
-          isValidCustomerSubscriptionStatus(finalStatus);
-
-        const updatePayload = {
-          stripe_id: stripeCustomer || null,
-          stripe_customer_id: stripeCustomer || null,
-          stripe_subscription_id: stripeSub || null,
-          subscription_id: stripeSub || null,
-          membership_status: active ? "active" : "pending_payment",
-          subscription_status: finalStatus,
-          customer_membership_paid: active,
-          application_complete: active,
-          application_submitted: active,
-          submitted_at: active ? new Date().toISOString() : null,
-          account_active: active,
-          updated_at: new Date().toISOString(),
-        };
-
-        const { data: updatedCustomer, error } = await supabase
-          .from("customers")
-          .update(updatePayload)
-          .eq("id", id)
-          .select("*")
-          .maybeSingle();
-
-        if (error) throw error;
-
-        const finalCustomer = buildCustomerSession(updatedCustomer || { ...saved, ...updatePayload });
-        await upsertCustomerSubscriptionRow(finalCustomer);
-        await saveCurrentCustomer(finalCustomer);
-        hydrateCustomer(finalCustomer);
-
-        if (customerReadyForMarketplace(finalCustomer)) {
-          await markCustomerCompleteAndOpenMarketplace(id);
-        } else {
-          Alert.alert(
-            "Subscription Incomplete",
-            "Customer was found, but a valid cus_ customer and sub_ subscription was not returned."
-          );
-        }
-
-        return;
-      }
-
-      const stripeCustomer = pickStripeCustomerId(
-        data.stripeCustomerId,
-        data.stripe_customer_id,
-        data.customerId,
-        data.customer_id
-      );
-
-      const checkoutSessionId = clean(data.id || data.sessionId || data.session_id);
-
-      const pendingPayload = {
-        stripe_id: stripeCustomer || null,
-        stripe_customer_id: stripeCustomer || null,
-        stripe_checkout_session_id: checkoutSessionId || null,
-        membership_status: "pending_payment",
-        subscription_status: "pending_payment",
-        application_complete: false,
-        application_submitted: false,
-        account_active: false,
-        updated_at: new Date().toISOString(),
-      };
-
-      if (!checkoutUrl) {
-        throw new Error("Stripe checkout URL was not returned from backend.");
-      }
-
-      // Launch Stripe immediately. Do not let Supabase saves block browser launch.
-      void openStripeUrl(checkoutUrl);
-
-      try {
-        await supabase.from("customers").update(pendingPayload).eq("id", id);
-      } catch (customerUpdateError) {
-        console.log("customer pending update after launch skipped:", customerUpdateError);
-      }
-
-      const pendingCustomer = buildCustomerSession({
-        ...saved,
-        ...pendingPayload,
-        id,
-        email: cleanEmail,
-        full_name: cleanFullName,
-        name: cleanFullName,
-        username: cleanUsername,
-      });
-
-      try {
-        await upsertCustomerSubscriptionRow(pendingCustomer);
-      } catch (subscriptionSaveError) {
-        console.log("customer subscription pending save after launch skipped:", subscriptionSaveError);
-      }
-
-      try {
-        await saveCurrentCustomer(pendingCustomer);
-      } catch (sessionSaveError) {
-        console.log("customer session save after launch skipped:", sessionSaveError);
-      }
-    } catch (error: any) {
-      console.log("CUSTOMER REGISTER ERROR:", error);
-      Alert.alert(
-        "Registration Error",
-        error?.message || "Unable to complete customer registration."
-      );
-    } finally {
-      setStripeLoading(false);
-    }
-  }
-
   async function openMarketplaceIfReady() {
-    const synced = await retrieveMissingStripeInfo(false);
-
-    const target = synced || {
-      id: customerId,
-      stripe_customer_id: stripeCustomerId,
-      subscription_id: stripeSubscriptionId,
-      subscription_status: subscriptionStatus,
-    };
-
-    if (customerReadyForMarketplace(target)) {
-      await markCustomerCompleteAndOpenMarketplace(target.id || customerId);
-      return;
-    }
-
-    Alert.alert(
-      "Membership Required",
-      "A valid cus_ customer, sub_ subscription, and active/trialing/past_due status are required before opening Marketplace."
-    );
+    if (!customerId) { setStep(3); return; }
+    await markCustomerCompleteAndOpenMarketplace(customerId);
   }
 
   function renderQuestionPicker(
@@ -2213,55 +1208,8 @@ export default function CustomerRegister() {
     if (step === 3) {
       return (
         <View>
-          <SectionTitle title="Stripe Customer Membership" subtitle="Save customer subscription for marketplace access." />
-
-          <View style={styles.statusList}>
-            {setupStatus.map((item) => (
-              <View key={item.label} style={styles.statusRow}>
-                <View style={[styles.statusIcon, item.complete ? styles.statusGood : styles.statusMissing]}>
-                  <Ionicons name={item.complete ? "checkmark-outline" : "ellipse-outline"} size={16} color={item.complete ? COLORS.white : COLORS.muted} />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.statusLabel}>{item.label}</Text>
-                  <Text style={styles.statusValue}>{item.value}</Text>
-                </View>
-              </View>
-            ))}
-          </View>
-
-          <ActionButton
-            title="Save Profile"
-            subtitle="Save customer fields to profiles, customers, and customer_subscriptions."
-            icon="save-outline"
-            loading={saving}
-            onPress={saveCustomerProfileOnly}
-          />
-
-          <ActionButton
-            title="Find / Retrieve Missing Stripe Info"
-            subtitle="Search customer_subscriptions and backend Stripe sync."
-            icon="sync-outline"
-            loading={syncingStripe}
-            onPress={() => retrieveMissingStripeInfo(true)}
-            secondary
-          />
-
-          <ActionButton
-            title="Create Account + Subscribe"
-            subtitle="Open Stripe Checkout for customer membership."
-            icon="card-outline"
-            loading={stripeLoading}
-            onPress={startCustomerCheckout}
-          />
-
-          <ActionButton
-            title="Open Marketplace"
-            subtitle="Only opens after valid cus_, sub_, and active/trialing/past_due status."
-            icon="storefront-outline"
-            loading={syncingStripe}
-            onPress={openMarketplaceIfReady}
-            secondary
-          />
+          <SectionTitle title="Free customer account" subtitle="No monthly charge. A 6% service fee applies to the merchandise subtotal at checkout." />
+          <ActionButton title="Save profile and continue" subtitle="Next, review the platform agreement." icon="save-outline" loading={saving} onPress={saveCustomerProfileOnly} />
         </View>
       );
     }
@@ -2348,7 +1296,7 @@ export default function CustomerRegister() {
                     <TouchableOpacity onPress={() => router.push("/terms" as any)}>
                       <Text style={styles.legalLink}>Terms of Service</Text>
                     </TouchableOpacity>
-                    <Text style={styles.legalLinkDivider}>•</Text>
+                    <Text style={styles.legalLinkDivider}>â€¢</Text>
                     <TouchableOpacity onPress={() => router.push("/privacy" as any)}>
                       <Text style={styles.legalLink}>Privacy Policy</Text>
                     </TouchableOpacity>
@@ -2400,9 +1348,7 @@ export default function CustomerRegister() {
         <ReviewRow label="Email" value={email} />
         <ReviewRow label="Phone" value={phone} />
         <ReviewRow label="Delivery" value={`${deliveryAddress || "No address"} ${deliveryCity ? `, ${deliveryCity}` : ""}`} />
-        <ReviewRow label="Stripe Customer" value={maskId(stripeCustomerId)} />
-        <ReviewRow label="Subscription" value={maskId(stripeSubscriptionId)} />
-        <ReviewRow label="Status" value={subscriptionStatus || "Missing"} />
+          <ReviewRow label="Account" value="Free" />
 
         <View style={styles.noticeBox}>
           <Ionicons
@@ -2412,18 +1358,18 @@ export default function CustomerRegister() {
           />
           <Text style={styles.noticeText}>
             {customerIsReady
-              ? "Customer membership is active and marketplace access is ready."
-              : "Customer marketplace access requires cus_, sub_, and active/trialing/past_due status."}
+                ? "Your customer profile and agreement are ready."
+                : "Save your profile and review the platform agreement."}
           </Text>
         </View>
 
         <TouchableOpacity
-          style={[styles.primaryButton, syncingStripe && styles.disabledButton]}
+          style={[styles.primaryButton, saving && styles.disabledButton]}
           onPress={openMarketplaceIfReady}
-          disabled={syncingStripe}
+          disabled={saving}
           activeOpacity={0.9}
         >
-          {syncingStripe ? (
+          {saving ? (
             <ActivityIndicator color={COLORS.white} />
           ) : (
             <>
@@ -2458,9 +1404,9 @@ export default function CustomerRegister() {
 
               <View style={styles.scoreCard}>
                 <Text style={styles.scoreLabel}>Setup Progress</Text>
-                <Text style={styles.scoreValue}>{setupScore}/4</Text>
+              <Text style={styles.scoreValue}>{setupScore}/2</Text>
                 <Text style={styles.scoreHint}>
-                  Customer profile, Stripe customer, subscription, and valid status. Account ID is optional.
+                Customer profile and platform agreement.
                 </Text>
               </View>
 
@@ -2474,7 +1420,7 @@ export default function CustomerRegister() {
                     onPress={() => {
                       if (index >= 5 && !legalAccepted) {
                         setStep(4);
-                        Alert.alert(
+                        showNotice(
                           "Legal Agreement Required",
                           "You must accept Legal & Agreements before proceeding to Review."
                         );
@@ -2504,7 +1450,7 @@ export default function CustomerRegister() {
                   <Text style={styles.eyebrow}>Customer Registration</Text>
                   <Text style={styles.pageTitle}>Customer Marketplace Setup</Text>
                   <Text style={styles.pageSubtitle}>
-                    Save customer information and Stripe membership for marketplace access.
+                  Create a free account to shop from local farms.
                   </Text>
                 </View>
 
@@ -2516,17 +1462,10 @@ export default function CustomerRegister() {
 
               <View style={styles.metricsRow}>
                 <MetricCard icon="person-outline" label="Customer" value={customerId ? "Found" : "Missing"} />
-                <MetricCard icon="card-outline" label="Subscription" value={isStripeSubscriptionId(stripeSubscriptionId) ? "Saved" : "Missing"} />
                 <MetricCard icon="storefront-outline" label="Marketplace" value={customerIsReady ? "Ready" : "Locked"} />
               </View>
 
               <View style={styles.card}>
-                {processingReturn ? (
-                  <View style={styles.processingBox}>
-                    <ActivityIndicator color={COLORS.primary} />
-                    <Text style={styles.processingText}>Processing Stripe return...</Text>
-                  </View>
-                ) : null}
 
                 {renderStep()}
 
@@ -2548,12 +1487,12 @@ export default function CustomerRegister() {
                     </TouchableOpacity>
                   ) : (
                     <TouchableOpacity
-                      style={[styles.primaryButtonSmall, syncingStripe && styles.disabledButton]}
+                      style={[styles.primaryButtonSmall, saving && styles.disabledButton]}
                       onPress={openMarketplaceIfReady}
-                      disabled={syncingStripe}
+                      disabled={saving}
                       activeOpacity={0.9}
                     >
-                      {syncingStripe ? (
+                      {saving ? (
                         <ActivityIndicator color={COLORS.white} />
                       ) : (
                         <>

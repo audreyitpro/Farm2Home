@@ -165,21 +165,6 @@ type CustomerSession = {
 
   stripeCustomerId?: string;
 
-  subscription_id?: string;
-
-  subscriptionId?: string;
-
-  stripe_subscription_id?: string;
-
-  stripeSubscriptionId?: string;
-
-  membership_status?: string;
-
-  membershipStatus?: string;
-
-  subscription_status?: string;
-
-  subscriptionStatus?: string;
 
   account_active?: boolean;
 
@@ -200,22 +185,6 @@ function clean(value: any) {
 function normalize(value: any) {
 
   return clean(value).toLowerCase();
-
-}
-
-
-
-function isCus(value: any) {
-
-  return clean(value).startsWith("cus_");
-
-}
-
-
-
-function isSub(value: any) {
-
-  return clean(value).startsWith("sub_");
 
 }
 
@@ -245,81 +214,9 @@ function getStripeCustomer(customer: CustomerSession | null) {
 
 
 
-function getStripeSubscription(customer: CustomerSession | null) {
-
-  return clean(
-
-    customer?.subscription_id ||
-
-      customer?.subscriptionId ||
-
-      customer?.stripe_subscription_id ||
-
-      customer?.stripeSubscriptionId
-
-  );
-
-}
-
-
-
-function statusBlocked(value: any) {
-
-  return ["canceled", "cancelled", "unpaid", "inactive", "disabled", "rejected"].includes(
-
-    normalize(value)
-
-  );
-
-}
-
-
-
 function customerReady(customer: CustomerSession | null) {
-
-  const membershipStatus = normalize(
-
-    customer?.membership_status ||
-
-      customer?.membershipStatus ||
-
-      customer?.subscription_status ||
-
-      customer?.subscriptionStatus
-
-  );
-
-
-
-  const hasActiveStatus =
-
-    ["active", "trialing", "past_due"].includes(membershipStatus) ||
-
-    customer?.account_active === true ||
-
-    customer?.accountActive === true;
-
-
-
-  return Boolean(
-
-    getCustomerId(customer) &&
-
-      isCus(getStripeCustomer(customer)) &&
-
-      isSub(getStripeSubscription(customer)) &&
-
-      hasActiveStatus &&
-
-      !statusBlocked(customer?.membership_status || customer?.membershipStatus) &&
-
-      !statusBlocked(customer?.subscription_status || customer?.subscriptionStatus)
-
-  );
-
+  return Boolean(getCustomerId(customer) && customer?.account_active !== false && customer?.accountActive !== false);
 }
-
-
 
 function getItemId(item: any) {
 
@@ -597,49 +494,13 @@ export default function CustomerCart() {
 
     try {
 
-      const stored =
-
-        (await AsyncStorage.getItem("currentCustomer")) ||
-
-        (await AsyncStorage.getItem("farm2homeCurrentCustomer")) ||
-
-        (await AsyncStorage.getItem("pendingCustomer")) ||
-
-        (await AsyncStorage.getItem("currentUser"));
-
-
-
-      let localCustomer: CustomerSession | null = null;
-
-
-
-      if (stored) {
-
-        try {
-
-          localCustomer = JSON.parse(stored);
-
-          setCustomer(localCustomer);
-
-        } catch {
-
-          localCustomer = null;
-
-        }
-
-      }
-
-
-
+      setCustomer(null);
       const { data: authData } = await supabase.auth.getUser();
 
       const authId = clean(authData?.user?.id || "");
 
-      const authEmail = normalize(authData?.user?.email || localCustomer?.email || "");
-
-
-
-      if (!authId && !authEmail) return;
+      const authEmail = normalize(authData?.user?.email || "");
+      if (!authId) return;
 
 
 
@@ -649,63 +510,8 @@ export default function CustomerCart() {
 
       if (dbCustomer) {
 
-        const sub = await fetchCustomerSubscription(dbCustomer.id, dbCustomer.email);
-
-
-
-        const merged = {
-
-          ...dbCustomer,
-
-          customerId: dbCustomer.id,
-
-          accountId: dbCustomer.account_id,
-
-          stripe_customer_id:
-
-            dbCustomer.stripe_customer_id || dbCustomer.stripe_id || sub?.stripe_customer_id,
-
-          stripeCustomerId:
-
-            dbCustomer.stripe_customer_id || dbCustomer.stripe_id || sub?.stripe_customer_id,
-
-          stripe_subscription_id:
-
-            dbCustomer.stripe_subscription_id ||
-
-            dbCustomer.subscription_id ||
-
-            sub?.stripe_subscription_id,
-
-          subscription_id:
-
-            dbCustomer.subscription_id ||
-
-            dbCustomer.stripe_subscription_id ||
-
-            sub?.stripe_subscription_id,
-
-          subscriptionId:
-
-            dbCustomer.subscription_id ||
-
-            dbCustomer.stripe_subscription_id ||
-
-            sub?.stripe_subscription_id,
-
-          subscription_status: dbCustomer.subscription_status || sub?.subscription_status,
-
-          membership_status:
-
-            dbCustomer.membership_status ||
-
-            dbCustomer.subscription_status ||
-
-            sub?.subscription_status,
-
-        };
-
-
+        const merged = { ...dbCustomer, customerId: dbCustomer.id, accountId: dbCustomer.account_id,
+          stripe_customer_id: dbCustomer.stripe_customer_id || dbCustomer.stripe_id };
 
         setCustomer(merged);
 
@@ -776,64 +582,6 @@ export default function CustomerCart() {
 
 
       if (!error && Array.isArray(data) && data[0]) return data[0];
-
-    }
-
-
-
-    return null;
-
-  }
-
-
-
-  async function fetchCustomerSubscription(id?: string, email?: string) {
-
-    const lookupId = clean(id);
-
-    const lookupEmail = normalize(email);
-
-
-
-    const filters = [
-
-      lookupId ? `customer_id.eq.${lookupId}` : "",
-
-      lookupEmail ? `customer_email.eq.${lookupEmail}` : "",
-
-    ]
-
-      .filter(Boolean)
-
-      .join(",");
-
-
-
-    if (!filters) return null;
-
-
-
-    try {
-
-      const { data, error } = await supabase
-
-        .from("customer_subscriptions")
-
-        .select("*")
-
-        .or(filters)
-
-        .order("updated_at", { ascending: false })
-
-        .limit(1);
-
-
-
-      if (!error && Array.isArray(data) && data[0]) return data[0];
-
-    } catch {
-
-      return null;
 
     }
 
@@ -1085,9 +833,6 @@ export default function CustomerCart() {
 
       stripe_customer_id: getStripeCustomer(customer),
 
-      stripeSubscriptionId: getStripeSubscription(customer),
-
-      stripe_subscription_id: getStripeSubscription(customer),
 
 
 
@@ -1167,59 +912,18 @@ export default function CustomerCart() {
 
 
 
-    if (!customer) {
-
-      Alert.alert("Login Required", "Please login as a customer before checkout.", [
-
-        { text: "Cancel", style: "cancel" },
-
-        { text: "Login", onPress: () => router.replace("/customer/login" as any) },
-
-      ]);
-
-      return;
-
-    }
-
-
-
     if (!customerReady(customer)) {
-
-      Alert.alert("Membership Required", "Complete customer membership before checkout.", [
-
-        { text: "Cancel", style: "cancel" },
-
-        {
-
-          text: "Fix Membership",
-
-          onPress: () =>
-
-            router.push({
-
-              pathname: "/customer/register" as any,
-
-              params: {
-
-                customerId: getCustomerId(customer),
-
-                email: customer.email || "",
-
-              },
-
-            }),
-
-        },
-
-      ]);
-
+      router.push("/customer/login" as any);
       return;
-
     }
 
 
 
     if (farmsMissingPayout.length > 0) {
+      if (Platform.OS === "web") {
+        if (window.confirm("Some farms have missing payout details. Their payouts may need review. Continue to checkout?")) await completeCheckoutRoute();
+        return;
+      }
 
       Alert.alert(
 
@@ -1607,7 +1311,7 @@ export default function CustomerCart() {
 
                         <Text style={styles.itemMeta}>
 
-                          {item.category ? `${item.category} · ` : ""}
+                          {item.category ? `${item.category} Â· ` : ""}
 
                           Qty {qty}
 
@@ -1647,7 +1351,7 @@ export default function CustomerCart() {
 
                         >
 
-                          <Text style={styles.qtyButtonText}>−</Text>
+                          <Text style={styles.qtyButtonText}>âˆ’</Text>
 
                         </Pressable>
 

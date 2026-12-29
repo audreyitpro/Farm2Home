@@ -40,7 +40,7 @@ import { supabase } from "../data/supabaseClient";
  *
  * Fixes:
  * - Updated Grocerly/Farm2Home UI.
- * - Verifies customer membership with real cus_ and sub_ IDs.
+ * - Requires a signed-in customer with an enabled profile.
  * - Loads cart snapshot from cart.tsx or current cartStore.
  * - Groups order by farmer.
  * - Preserves farmer Stripe payout IDs on every line item.
@@ -89,14 +89,6 @@ type CurrentCustomer = {
   phone?: string;
   stripe_customer_id?: string;
   stripeCustomerId?: string;
-  subscription_id?: string;
-  subscriptionId?: string;
-  stripe_subscription_id?: string;
-  stripeSubscriptionId?: string;
-  membership_status?: string;
-  membershipStatus?: string;
-  subscription_status?: string;
-  subscriptionStatus?: string;
   account_active?: boolean;
   accountActive?: boolean;
 };
@@ -113,20 +105,18 @@ type CartGroup = {
   driverPayout: number;
 };
 
+function checkoutNotice(title: string, message: string, buttons?: Parameters<typeof Alert.alert>[2]) {
+  if (Platform.OS !== "web") return Alert.alert(title, message, buttons);
+  if (!buttons) return window.alert(message);
+  if (window.confirm(message + " Continue anyway?")) buttons[1]?.onPress?.();
+}
+
 function clean(value: any) {
   return String(value ?? "").trim();
 }
 
 function normalize(value: any) {
   return clean(value).toLowerCase();
-}
-
-function isCus(value: any) {
-  return clean(value).startsWith("cus_");
-}
-
-function isSub(value: any) {
-  return clean(value).startsWith("sub_");
 }
 
 function isAcct(value: any) {
@@ -158,42 +148,8 @@ function getStripeCustomer(customer: CurrentCustomer | null) {
   return clean(customer?.stripe_customer_id || customer?.stripeCustomerId);
 }
 
-function getStripeSubscription(customer: CurrentCustomer | null) {
-  return clean(
-    customer?.subscription_id ||
-      customer?.subscriptionId ||
-      customer?.stripe_subscription_id ||
-      customer?.stripeSubscriptionId
-  );
-}
-
-function statusBlocked(value: any) {
-  return ["canceled", "cancelled", "unpaid", "inactive", "disabled", "rejected"].includes(
-    normalize(value)
-  );
-}
-
 function customerReady(customer: CurrentCustomer | null) {
-  const membershipStatus = normalize(
-    customer?.membership_status ||
-      customer?.membershipStatus ||
-      customer?.subscription_status ||
-      customer?.subscriptionStatus
-  );
-
-  const hasActiveStatus =
-    ["active", "trialing", "past_due"].includes(membershipStatus) ||
-    customer?.account_active === true ||
-    customer?.accountActive === true;
-
-  return Boolean(
-    getCustomerId(customer) &&
-      isCus(getStripeCustomer(customer)) &&
-      isSub(getStripeSubscription(customer)) &&
-      hasActiveStatus &&
-      !statusBlocked(customer?.membership_status || customer?.membershipStatus) &&
-      !statusBlocked(customer?.subscription_status || customer?.subscriptionStatus)
-  );
+  return Boolean(getCustomerId(customer) && customer?.account_active !== false && customer?.accountActive !== false);
 }
 
 function getItemId(item: any) {
@@ -359,7 +315,7 @@ async function parseApiResponse(response: Response) {
 
 async function openStripeUrl(url: string) {
   if (!url || !url.startsWith("http")) {
-    Alert.alert("Stripe Error", "No valid Stripe checkout URL was returned.");
+    checkoutNotice("Stripe Error", "No valid Stripe checkout URL was returned.");
     return;
   }
 
@@ -402,27 +358,7 @@ export default function CustomerCheckout() {
 
       setAccessAllowed(allowed);
 
-      if (!allowed) {
-        Alert.alert(
-          "Membership Required",
-          "Complete or sync customer membership before checkout.",
-          [
-            {
-              text: "Go to Registration",
-              onPress: () =>
-                router.replace({
-                  pathname: "/customer/register" as any,
-                  params: {
-                    customerId: getCustomerId(loadedCustomer),
-                    email: loadedCustomer?.email || "",
-                  },
-                }),
-            },
-          ]
-        );
-        return;
-      }
-
+      if (!allowed) return;
       await loadCart();
     } finally {
       setScreenLoading(false);
@@ -430,51 +366,15 @@ export default function CustomerCheckout() {
   }
 
   async function loadCustomer() {
-    const stored =
-      (await AsyncStorage.getItem("currentCustomer")) ||
-      (await AsyncStorage.getItem("farm2homeCurrentCustomer")) ||
-      (await AsyncStorage.getItem("pendingCustomer")) ||
-      (await AsyncStorage.getItem("currentUser"));
-
-    let localCustomer: CurrentCustomer | null = parseJSON(stored);
-
-    if (localCustomer?.phone && !phone) setPhone(clean(localCustomer.phone));
-
+    setCustomer(null);
     const { data: authData } = await supabase.auth.getUser();
     const authId = clean(authData?.user?.id || "");
-    const authEmail = normalize(authData?.user?.email || localCustomer?.email || "");
-
-    if (authId || authEmail) {
+    const authEmail = normalize(authData?.user?.email || "");
+    if (authId) {
       const dbCustomer = await fetchCustomer(authId, authEmail);
       if (dbCustomer) {
-        const sub = await fetchCustomerSubscription(dbCustomer.id, dbCustomer.email);
-        const merged = {
-          ...dbCustomer,
-          customerId: dbCustomer.id,
-          accountId: dbCustomer.account_id,
-          stripe_customer_id: dbCustomer.stripe_customer_id || dbCustomer.stripe_id || sub?.stripe_customer_id,
-          stripeCustomerId: dbCustomer.stripe_customer_id || dbCustomer.stripe_id || sub?.stripe_customer_id,
-          stripe_subscription_id:
-            dbCustomer.stripe_subscription_id || dbCustomer.subscription_id || sub?.stripe_subscription_id,
-          subscription_id:
-            dbCustomer.subscription_id || dbCustomer.stripe_subscription_id || sub?.stripe_subscription_id,
-          subscriptionId:
-            dbCustomer.subscription_id || dbCustomer.stripe_subscription_id || sub?.stripe_subscription_id,
-          subscription_status: dbCustomer.subscription_status || sub?.subscription_status,
-          subscriptionStatus: dbCustomer.subscription_status || sub?.subscription_status,
-          membership_status: dbCustomer.membership_status || sub?.subscription_status,
-          membershipStatus: dbCustomer.membership_status || sub?.subscription_status,
-          account_active:
-            dbCustomer.account_active ??
-            ["active", "trialing", "past_due"].includes(normalize(sub?.subscription_status)),
-          accountActive:
-            dbCustomer.account_active ??
-            ["active", "trialing", "past_due"].includes(normalize(sub?.subscription_status)),
-          current_period_end: sub?.current_period_end || dbCustomer.current_period_end,
-          currentPeriodEnd: sub?.current_period_end || dbCustomer.current_period_end,
-        };
-
-        localCustomer = merged;
+        const merged = { ...dbCustomer, customerId: dbCustomer.id, accountId: dbCustomer.account_id,
+          stripe_customer_id: dbCustomer.stripe_customer_id || dbCustomer.stripe_id };
         setCustomer(merged);
         if (merged.phone && !phone) setPhone(clean(merged.phone));
         if (!deliveryAddress) setDeliveryAddress(clean(merged.delivery_address || merged.deliveryAddress));
@@ -495,8 +395,7 @@ export default function CustomerCheckout() {
       }
     }
 
-    setCustomer(localCustomer);
-    return localCustomer;
+    return null;
   }
 
   async function fetchCustomer(id?: string, email?: string) {
@@ -526,35 +425,6 @@ export default function CustomerCheckout() {
     return null;
   }
 
-  async function fetchCustomerSubscription(id?: string, email?: string) {
-    const lookupId = clean(id);
-    const lookupEmail = normalize(email);
-
-    const filters = [
-      lookupId ? `customer_id.eq.${lookupId}` : "",
-      lookupEmail ? `customer_email.eq.${lookupEmail}` : "",
-    ]
-      .filter(Boolean)
-      .join(",");
-
-    if (!filters) return null;
-
-    try {
-      const { data, error } = await supabase
-        .from("customer_subscriptions")
-        .select("*")
-        .or(filters)
-        .order("updated_at", { ascending: false })
-        .limit(1);
-
-      if (!error && Array.isArray(data) && data[0]) return data[0];
-    } catch {
-      return null;
-    }
-
-    return null;
-  }
-
   async function loadCart() {
     try {
       const checkoutSnapshot = parseJSON(await AsyncStorage.getItem("currentCheckoutCart"));
@@ -567,7 +437,7 @@ export default function CustomerCheckout() {
       setCart(normalized as any);
     } catch (error) {
       console.log("Load cart error:", error);
-      Alert.alert("Cart Error", "Unable to load your cart.");
+      checkoutNotice("Cart Error", "Unable to load your cart.");
       setCart([]);
     }
   }
@@ -617,34 +487,17 @@ export default function CustomerCheckout() {
 
   function validateCheckout() {
     if (cart.length === 0) {
-      Alert.alert("Empty Cart", "Please add items before checkout.");
+      checkoutNotice("Empty Cart", "Please add items before checkout.");
       return false;
     }
 
     if (!customerReady(customer)) {
-      Alert.alert(
-        "Membership Required",
-        "Complete or sync customer membership before checkout.",
-        [
-          { text: "Cancel", style: "cancel" },
-          {
-            text: "Fix Membership",
-            onPress: () =>
-              router.push({
-                pathname: "/customer/register" as any,
-                params: {
-                  customerId: getCustomerId(customer),
-                  email: customer?.email || "",
-                },
-              }),
-          },
-        ]
-      );
+      router.replace("/customer/login" as any);
       return false;
     }
 
     if (!phone.trim()) {
-      Alert.alert("Missing Phone", "Please enter your phone number.");
+      checkoutNotice("Missing Phone", "Please enter your phone number.");
       return false;
     }
 
@@ -652,14 +505,14 @@ export default function CustomerCheckout() {
       deliveryOption === "Delivery" &&
       (!deliveryAddress.trim() || !city.trim() || !stateValue.trim() || !zipCode.trim())
     ) {
-      Alert.alert("Missing Delivery Info", "Please enter the full delivery address.");
+      checkoutNotice("Missing Delivery Info", "Please enter the full delivery address.");
       return false;
     }
 
     const invalidItems = cart.filter((item: any) => !getFarmerId(item));
 
     if (invalidItems.length > 0) {
-      Alert.alert(
+      checkoutNotice(
         "Marketplace Setup Error",
         "Some cart items are missing farmer ID. Clear the cart and add the items again from Marketplace."
       );
@@ -669,7 +522,7 @@ export default function CustomerCheckout() {
     const missingPayoutItems = cart.filter((item: any) => !isAcct(getFarmerStripeAccountId(item)));
 
     if (missingPayoutItems.length > 0) {
-      Alert.alert(
+      checkoutNotice(
         "Farmer Payout Warning",
         `${missingPayoutItems.length} item${missingPayoutItems.length === 1 ? "" : "s"} are missing farmer Stripe payout account IDs. Checkout can continue, but those payouts may need admin review.`,
         [
@@ -1059,7 +912,7 @@ export default function CustomerCheckout() {
       await openStripeUrl(data.url);
     } catch (error: any) {
       console.log("Stripe checkout error:", error);
-      Alert.alert("Checkout Error", error?.message || "Unable to start Stripe checkout.");
+      checkoutNotice("Checkout Error", error?.message || "Unable to start Stripe checkout.");
     } finally {
       setLoading(false);
     }
@@ -1082,22 +935,10 @@ export default function CustomerCheckout() {
       <SafeAreaView style={styles.safe}>
         <StatusBar barStyle="light-content" backgroundColor={COLORS.black} />
         <View style={styles.lockContainer}>
-          <Text style={styles.lockTitle}>Membership Required</Text>
-          <Text style={styles.lockText}>Complete customer membership before checkout.</Text>
-
-          <TouchableOpacity
-            style={styles.lockButton}
-            onPress={() =>
-              router.replace({
-                pathname: "/customer/register" as any,
-                params: {
-                  customerId: getCustomerId(customer),
-                  email: customer?.email || "",
-                },
-              })
-            }
-          >
-            <Text style={styles.lockButtonText}>Fix Membership</Text>
+          <Text style={styles.lockTitle}>Customer sign-in required</Text>
+          <Text style={styles.lockText}>Sign in with an active customer account to check out.</Text>
+          <TouchableOpacity style={styles.lockButton} onPress={() => router.replace("/customer/login" as any)}>
+            <Text style={styles.lockButtonText}>Customer Login</Text>
           </TouchableOpacity>
         </View>
       </SafeAreaView>
@@ -1277,7 +1118,7 @@ export default function CustomerCheckout() {
                       </Text>
 
                       <Text style={styles.itemMeta}>
-                        Qty {getQuantity(item)} · {money(getPrice(item))}
+                        Qty {getQuantity(item)} Â· {money(getPrice(item))}
                         {item.unit ? ` / ${item.unit}` : " each"}
                       </Text>
 

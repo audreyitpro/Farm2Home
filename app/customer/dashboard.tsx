@@ -57,16 +57,6 @@ type CustomerSession = {
   customer_email?: string;
   phone?: string;
   username?: string;
-  stripe_customer_id?: string;
-  stripeCustomerId?: string;
-  stripe_subscription_id?: string;
-  stripeSubscriptionId?: string;
-  subscription_id?: string;
-  subscriptionId?: string;
-  membership_status?: string;
-  membershipStatus?: string;
-  subscription_status?: string;
-  subscriptionStatus?: string;
   account_active?: boolean;
   accountActive?: boolean;
   role?: string;
@@ -78,21 +68,6 @@ function clean(value: any) {
 
 function normalize(value: any) {
   return clean(value).toLowerCase();
-}
-
-function isCus(value: any) {
-  return clean(value).startsWith("cus_");
-}
-
-function isSub(value: any) {
-  return clean(value).startsWith("sub_");
-}
-
-function maskId(value: any, fallback = "Missing") {
-  const id = clean(value);
-  if (!id) return fallback;
-  if (id.length <= 14) return id;
-  return `${id.slice(0, 8)}...${id.slice(-5)}`;
 }
 
 function getCustomerId(customer: CustomerSession | null) {
@@ -111,69 +86,14 @@ function getCustomerName(customer: CustomerSession | null) {
   return clean(customer?.full_name || customer?.fullName || customer?.name || "Customer");
 }
 
-function getStripeCustomer(customer: CustomerSession | null) {
-  return clean(customer?.stripe_customer_id || customer?.stripeCustomerId);
-}
-
-function getStripeSubscription(customer: CustomerSession | null) {
-  return clean(
-    customer?.subscription_id ||
-      customer?.subscriptionId ||
-      customer?.stripe_subscription_id ||
-      customer?.stripeSubscriptionId
-  );
-}
-
-function getMembershipStatus(customer: CustomerSession | null) {
-  return clean(customer?.membership_status || customer?.membershipStatus || "pending_payment");
-}
-
-function getSubscriptionStatus(customer: CustomerSession | null) {
-  return clean(customer?.subscription_status || customer?.subscriptionStatus || "pending_payment");
-}
-
-function statusIsBlocked(value: any) {
-  const status = normalize(value);
-  return ["canceled", "cancelled", "unpaid", "inactive", "disabled", "rejected"].includes(status);
-}
-
-function statusIsAllowed(value: any) {
-  const status = normalize(value);
-  return ["active", "trialing", "past_due", "paid"].includes(status);
-}
-
 function hasMarketplaceAccess(customer: CustomerSession | null) {
-  if (!customer) return false;
-
-  const subscriptionStatus = getSubscriptionStatus(customer);
-  const membershipStatus = getMembershipStatus(customer);
-
-  return Boolean(
-    getCustomerId(customer) &&
-      isCus(getStripeCustomer(customer)) &&
-      isSub(getStripeSubscription(customer)) &&
-      customer.account_active !== false &&
-      customer.accountActive !== false &&
-      !statusIsBlocked(membershipStatus) &&
-      !statusIsBlocked(subscriptionStatus) &&
-      (statusIsAllowed(subscriptionStatus) || statusIsAllowed(membershipStatus))
-  );
+  return Boolean(getCustomerId(customer) && customer?.account_active !== false && customer?.accountActive !== false);
 }
+
 
 function buildSession(row: any): CustomerSession {
   const id = clean(row?.id || row?.customer_id || row?.customerId);
   const accountId = clean(row?.account_id || row?.accountId);
-  const stripeCustomer = clean(row?.stripe_customer_id || row?.stripeCustomerId || row?.stripe_id);
-  const stripeSubscription = clean(
-    row?.subscription_id ||
-      row?.subscriptionId ||
-      row?.stripe_subscription_id ||
-      row?.stripeSubscriptionId
-  );
-
-  const hasSub = isSub(stripeSubscription);
-  const status = clean(row?.subscription_status || row?.subscriptionStatus || (hasSub ? "active" : "pending_payment"));
-  const membership = clean(row?.membership_status || row?.membershipStatus || (hasSub ? "active" : "pending_payment"));
 
   return {
     ...row,
@@ -188,16 +108,6 @@ function buildSession(row: any): CustomerSession {
     name: clean(row?.name || row?.full_name || row?.fullName || "Customer"),
     email: normalize(row?.email || row?.customer_email),
     customer_email: normalize(row?.customer_email || row?.email),
-    stripe_customer_id: isCus(stripeCustomer) ? stripeCustomer : "",
-    stripeCustomerId: isCus(stripeCustomer) ? stripeCustomer : "",
-    subscription_id: hasSub ? stripeSubscription : "",
-    subscriptionId: hasSub ? stripeSubscription : "",
-    stripe_subscription_id: hasSub ? stripeSubscription : "",
-    stripeSubscriptionId: hasSub ? stripeSubscription : "",
-    membership_status: membership,
-    membershipStatus: membership,
-    subscription_status: status,
-    subscriptionStatus: status,
     account_active: row?.account_active !== false,
     accountActive: row?.account_active !== false,
   };
@@ -262,26 +172,7 @@ export default function CustomerDashboard() {
       const dbCustomer = await fetchCustomer(authId || getCustomerId(localCustomer), authEmail);
 
       if (dbCustomer) {
-        const sub = await fetchCustomerSubscription(dbCustomer.id, dbCustomer.email);
-        const merged = buildSession({
-          ...dbCustomer,
-          stripe_customer_id: dbCustomer.stripe_customer_id || dbCustomer.stripe_id || sub?.stripe_customer_id,
-          stripe_subscription_id:
-            dbCustomer.stripe_subscription_id ||
-            dbCustomer.subscription_id ||
-            sub?.stripe_subscription_id,
-          subscription_id:
-            dbCustomer.subscription_id ||
-            dbCustomer.stripe_subscription_id ||
-            sub?.stripe_subscription_id,
-          subscription_status: dbCustomer.subscription_status || sub?.subscription_status,
-          membership_status:
-            dbCustomer.membership_status ||
-            (sub?.subscription_status && ["active", "trialing", "past_due"].includes(normalize(sub.subscription_status))
-              ? "active"
-              : dbCustomer.membership_status),
-          current_period_end: sub?.current_period_end,
-        });
+        const merged = buildSession(dbCustomer);
 
         await saveCustomerSession(merged);
         await loadCounts(merged);
@@ -327,35 +218,6 @@ export default function CustomerDashboard() {
     return null;
   }
 
-  async function fetchCustomerSubscription(id?: string, email?: string) {
-    const lookupId = clean(id);
-    const lookupEmail = normalize(email);
-
-    const filters = [
-      lookupId ? `customer_id.eq.${lookupId}` : "",
-      lookupEmail ? `customer_email.eq.${lookupEmail}` : "",
-    ]
-      .filter(Boolean)
-      .join(",");
-
-    if (!filters) return null;
-
-    try {
-      const { data, error } = await supabase
-        .from("customer_subscriptions")
-        .select("*")
-        .or(filters)
-        .order("updated_at", { ascending: false })
-        .limit(1);
-
-      if (!error && Array.isArray(data) && data[0]) return data[0];
-      if (error) console.log("dashboard customer subscription lookup:", error.message);
-    } catch (error) {
-      console.log("dashboard subscription skipped:", error);
-    }
-
-    return null;
-  }
 
   async function safeOrderCount(table: string, id: string, email: string): Promise<number> {
     try {
@@ -442,24 +304,7 @@ export default function CustomerDashboard() {
     }
 
     if (!ready && route !== "/customer/profile") {
-      Alert.alert(
-        "Membership Required",
-        "Your customer membership is not complete. Register or retrieve your Stripe subscription before using this section.",
-        [
-          { text: "Cancel", style: "cancel" },
-          {
-            text: "Fix Membership",
-            onPress: () =>
-              router.push({
-                pathname: "/customer/register" as any,
-                params: {
-                  customerId: getCustomerId(customer),
-                  email: customer.email || "",
-                },
-              }),
-          },
-        ]
-      );
+      router.replace("/customer/login" as any);
       return;
     }
 
@@ -539,7 +384,7 @@ export default function CustomerDashboard() {
                 color={ready ? COLORS.accentDark : "#92400E"}
               />
               <Text style={[styles.statusPillText, ready ? styles.statusPillTextGood : styles.statusPillTextWarn]}>
-                {ready ? "Marketplace Ready" : "Membership Needs Attention"}
+                {ready ? "Marketplace Ready" : "Check account status"}
               </Text>
             </View>
           </View>
@@ -558,21 +403,13 @@ export default function CustomerDashboard() {
               <Text style={styles.sectionSubtitle}>Customer marketplace requirements. Account ID is optional.</Text>
             </View>
             <Text style={styles.accessScore}>
-              {[
-                getCustomerId(customer),
-                isCus(getStripeCustomer(customer)),
-                isSub(getStripeSubscription(customer)),
-                ready,
-              ].filter(Boolean).length}
-              /4
+                {ready ? "Ready" : "Unavailable"}
             </Text>
           </View>
 
           <ChecklistRow label="Customer Profile" value={getCustomerId(customer) ? "Found" : "Missing"} complete={Boolean(getCustomerId(customer))} />
           <ChecklistRow label="Static Account" value={getAccountId(customer) || "Optional"} complete={Boolean(getAccountId(customer))} optional />
-          <ChecklistRow label="Stripe Customer" value={maskId(getStripeCustomer(customer))} complete={isCus(getStripeCustomer(customer))} />
-          <ChecklistRow label="Subscription" value={maskId(getStripeSubscription(customer))} complete={isSub(getStripeSubscription(customer))} />
-          <ChecklistRow label="Membership Status" value={getSubscriptionStatus(customer)} complete={ready} />
+            <ChecklistRow label="Account" value={ready ? "Active" : "Unavailable"} complete={ready} />
         </View>
 
         <View style={styles.quickActions}>
@@ -640,7 +477,7 @@ export default function CustomerDashboard() {
             <ActionButton
               icon="person-outline"
               title="Profile"
-              subtitle="Address, phone, membership"
+              subtitle="Address and phone"
               onPress={() => requireAccess("/customer/profile")}
             />
 
@@ -651,20 +488,6 @@ export default function CustomerDashboard() {
               onPress={() => requireAccess("/customer/favorites")}
             />
 
-            <ActionButton
-              icon="card-outline"
-              title="Membership"
-              subtitle="Fix Stripe subscription"
-              onPress={() =>
-                router.push({
-                  pathname: "/customer/register" as any,
-                  params: {
-                    customerId: getCustomerId(customer),
-                    email: customer?.email || "",
-                  },
-                })
-              }
-            />
           </View>
         </View>
 
