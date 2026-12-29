@@ -2859,6 +2859,8 @@ async function saveMarketplaceOrder(order) {
     customer_email: order.customerEmail,
     customer_name: order.customerName,
     status: order.status,
+    payment_status: "PENDING_PAYMENT",
+    stripe_session_id: order.stripeCheckoutSessionId || null,
     subtotal: order.subtotal,
     service_fee: order.serviceFee,
     platform_fee: order.platformFee,
@@ -3787,6 +3789,7 @@ async function updateMarketplaceOrderPaid(session) {
     payment_status:
       "paid",
 
+    stripe_session_id: session.id,
     stripe_checkout_session_id:
       session.id,
 

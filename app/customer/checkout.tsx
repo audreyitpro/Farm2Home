@@ -561,6 +561,7 @@ export default function CustomerCheckout() {
         customer_email: order.customerEmail,
         customer_name: order.customerName,
         status: order.status,
+        payment_status: "PENDING_PAYMENT",
         subtotal: order.subtotal,
         service_fee: order.serviceFee,
         delivery_fee: order.deliveryFee,
@@ -585,6 +586,7 @@ export default function CustomerCheckout() {
         customerEmail: order.customerEmail,
         customerName: order.customerName,
         status: order.status,
+        payment_status: "PENDING_PAYMENT",
         subtotal: order.subtotal,
         deliveryFee: order.deliveryFee,
         tip: order.tip,
@@ -1118,7 +1120,7 @@ export default function CustomerCheckout() {
                       </Text>
 
                       <Text style={styles.itemMeta}>
-                        Qty {getQuantity(item)} Â· {money(getPrice(item))}
+                        Qty {getQuantity(item)} · {money(getPrice(item))}
                         {item.unit ? ` / ${item.unit}` : " each"}
                       </Text>
 

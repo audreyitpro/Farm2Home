@@ -29,7 +29,12 @@ test("marketplace checkout controls the fee and rejects customer subscriptions",
     }
   };
   vm.runInNewContext(fs.readFileSync(file,"utf8"), sandbox, {filename:file});
-  sandbox.saveMarketplaceOrder = async order => { saved = order; };
+  sandbox.safeUpsert = async (table, payload) => {
+    assert.equal(table, "orders");
+    assert.equal(payload.payment_status, "PENDING_PAYMENT");
+    saved = payload;
+    return { error: null };
+  };
   sandbox.saveMarketplaceOrderItems = sandbox.saveMarketplaceTransfers = async () => {};
   const app = express();
   app.use(sandbox.module.exports);
@@ -49,7 +54,8 @@ test("marketplace checkout controls the fee and rejects customer subscriptions",
   });
   assert.equal(response.status,200,await response.text());
   assert.equal(session.mode,"payment");
-  assert.equal(saved.serviceFee,3);
+  assert.equal(saved.service_fee,3);
+  assert.equal(saved.stripe_session_id,"cs_test");
   assert.equal(saved.total,90);
   const fees = session.line_items.filter(line => /Service Fee/.test(line.price_data.product_data.name));
   assert.equal(fees.length,1);

@@ -114,84 +114,38 @@ export default function CustomerOrderSuccess() {
     return null;
   }
 
-  async function updateOrderPaid(id: string, extra: any = {}) {
-    if (!id) return;
-
-    const payload = {
-      status: "PAID",
-      payment_status: "paid",
-      stripe_checkout_session_id: sessionId || extra?.sessionId || null,
-      stripe_payment_intent_id:
-        extra?.paymentIntentId ||
-        extra?.session?.payment_intent?.id ||
-        extra?.session?.payment_intent ||
-        null,
-      paid_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
-    };
-
-    for (const table of ["orders", "customer_orders", "farm_orders"]) {
-      try {
-        await supabase.from(table).update(payload).eq("id", id);
-      } catch {
-        // Some projects may not have every table.
-      }
-    }
-
-    for (const table of ["order_items", "customer_order_items", "farm_order_items"]) {
-      try {
-        await supabase
-          .from(table)
-          .update({
-            status: "PAID",
-            updated_at: new Date().toISOString(),
-          })
-          .eq("order_id", id);
-      } catch {
-        // Some projects may not have every table.
-      }
-    }
-  }
-
   async function verifyAndFinalizeOrder() {
     try {
       setLoading(true);
 
-      let backendResult: any = null;
-
-      if (sessionId) {
-        setMessage("Confirming Stripe payment...");
-
-        const response = await fetch(`${API_BASE_URL}/payments/verify-checkout-session`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ sessionId, session_id: sessionId }),
-        });
-
-        backendResult = await parseApiResponse(response);
-
-        if (!response.ok || !backendResult.success) {
-          throw new Error(backendResult.error || "Unable to verify Stripe payment.");
-        }
-
-        if (!backendResult.paid) {
-          setMessage("Stripe returned but payment is not marked paid yet.");
-        }
+      setVerified(false);
+      setOrder(null);
+      if (!sessionId) {
+        setMessage("A Stripe checkout session is required to confirm payment.");
+        return;
       }
-
-      const localOrder = await loadLocalOrder();
-      const finalOrderId =
-        orderId ||
-        clean(localOrder?.id || localOrder?.orderId || localOrder?.order_id) ||
-        clean(backendResult?.session?.metadata?.orderId || backendResult?.session?.metadata?.order_id);
-
-      let dbOrder = await fetchOrderFromSupabase(finalOrderId);
-
-      if (finalOrderId) {
-        setMessage("Finalizing order record...");
-        await updateOrderPaid(finalOrderId, backendResult || {});
-        dbOrder = await fetchOrderFromSupabase(finalOrderId);
+      setMessage("Confirming Stripe payment...");
+      const response = await fetch(`${API_BASE_URL}/payments/verify-checkout-session`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sessionId }),
+      });
+      const result = await parseApiResponse(response);
+      if (!response.ok || !result.success) throw new Error(result.error || "Unable to verify Stripe payment.");
+      const session = result.session;
+      const finalOrderId = clean(session?.metadata?.orderId || session?.metadata?.order_id);
+      if (!finalOrderId || (orderId && orderId !== finalOrderId) || session?.id !== sessionId ||
+          result.paymentType !== "marketplace_order" || result.mode !== "payment") {
+        setMessage("This checkout session does not match the order.");
+        return;
       }
+      if (result.paid !== true || session.payment_status !== "paid" || session.payment_intent?.status !== "succeeded") {
+        setMessage("Payment has not been confirmed. Your cart is still available.");
+        return;
+      }
+      const saved = await loadLocalOrder();
+      const localOrder = clean(saved?.orderId || saved?.id || saved?.order_id) === finalOrderId ? saved : null;
+      const dbOrder = await fetchOrderFromSupabase(finalOrderId);
 
       const finalOrder = {
         ...(localOrder || {}),
