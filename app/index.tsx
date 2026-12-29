@@ -507,6 +507,16 @@ export default function HomeScreen() {
                   Sell As A Farmer
                 </Text>
               </TouchableOpacity>
+
+              <TouchableOpacity
+                style={styles.lightButton}
+                accessibilityRole="link"
+                onPress={() => router.push("/markets/manage" as any)}
+                activeOpacity={0.88}
+              >
+                <Ionicons name="storefront-outline" size={20} color={ui.greenDark} />
+                <Text style={styles.lightButtonText}>Market Manager Login</Text>
+              </TouchableOpacity>
             </View>
           </View>
         </View>
@@ -618,9 +628,16 @@ export default function HomeScreen() {
               color={ui.greenDark}
             />
 
-            <TouchableOpacity onPress={() => router.push("/markets/manage" as any)} style={{padding:16, backgroundColor:ui.greenDark, borderRadius:16}}>
-              <Text style={{color:"white",fontWeight:"800",textAlign:"center"}}>Market manager sign in and registration</Text>
-            </TouchableOpacity>
+            <PortalCard
+              icon="storefront-outline"
+              title="Market Manager Portal"
+              text="Manage your farmers market, invite farmers, and send monthly invoices."
+              primaryLabel="Market Manager Login"
+              primaryRoute="/markets/manage"
+              secondaryLabel="Create Manager Account"
+              secondaryRoute="/markets/manage?mode=register"
+              color={ui.green}
+            />
 
             <PortalCard
               icon="trail-sign-outline"
@@ -1198,6 +1215,7 @@ const styles = StyleSheet.create({
 
   portalCard: {
     width: 310,
+    maxWidth: "100%",
     backgroundColor: ui.card,
     borderRadius: 26,
     padding: 20,
@@ -1262,6 +1280,7 @@ const styles = StyleSheet.create({
 
   guestMarketplaceCard: {
     width: 310,
+    maxWidth: "100%",
     backgroundColor: "#F0FDF4",
     borderRadius: 26,
     padding: 20,
