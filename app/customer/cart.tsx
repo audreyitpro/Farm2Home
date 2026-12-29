@@ -1311,7 +1311,7 @@ export default function CustomerCart() {
 
                         <Text style={styles.itemMeta}>
 
-                          {item.category ? `${item.category} Â· ` : ""}
+                          {item.category ? `${item.category} \u00B7 ` : ""}
 
                           Qty {qty}
 
@@ -1347,11 +1347,13 @@ export default function CustomerCart() {
 
                           style={({ pressed }) => [styles.qtyButton, pressed && styles.pressed]}
 
+                          accessibilityRole="button"
+                          accessibilityLabel={`Decrease quantity of ${getItemName(item)}`}
                           onPress={() => handleDecrease(id)}
 
                         >
 
-                          <Text style={styles.qtyButtonText}>âˆ’</Text>
+                          <Text style={styles.qtyButtonText}>{"\u2212"}</Text>
 
                         </Pressable>
 
@@ -1365,6 +1367,8 @@ export default function CustomerCart() {
 
                           style={({ pressed }) => [styles.qtyButton, pressed && styles.pressed]}
 
+                          accessibilityRole="button"
+                          accessibilityLabel={`Increase quantity of ${getItemName(item)}`}
                           onPress={() => handleIncrease(id)}
 
                         >
