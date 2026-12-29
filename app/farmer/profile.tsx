@@ -2,6 +2,8 @@ import React, { useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
+  Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -1844,6 +1846,14 @@ const styles = StyleSheet.create({
 });
 
 export function MarketPanel({ managerOnly = false }) {
+  const [notice, setNotice] = useState<{title: string; message?: string} | null>(null);
+  function marketNotice(title: string, message?: string) {
+    if (Platform.OS === "web") setNotice({title, message});
+    else Alert.alert(title, message);
+  }
+  function membershipLabel(member: any) {
+    return member.status === "declined" && member.agreement_accepted_at ? "left" : member.status;
+  }
   // Farmers Market Manager: independent from Farm2Home farmer subscription billing.
   const [marketPanelOpen, setMarketPanelOpen] = useState(managerOnly);
   const [draftId,setDraftId] = useState<string | null>(null);
@@ -1940,13 +1950,13 @@ export function MarketPanel({ managerOnly = false }) {
   async function registerMarket() {
     if (marketSaving) return;
     if (!marketName.trim() || !marketAddress.trim() || !marketCity.trim() || !marketState.trim() || !marketZip.trim()) {
-      Alert.alert("Missing Information", "Enter the market name and complete location.");
+      marketNotice("Missing Information", "Enter the market name and complete location.");
       return;
     }
     const fee = Number(marketFee);
     const capacity = Number(marketCapacity);
     if (!Number.isFinite(fee) || fee < 0 || !Number.isInteger(capacity) || capacity < 1 || capacity > 250) {
-      Alert.alert("Invalid Settings", "Enter a nonnegative monthly fee and capacity between 1 and 250.");
+      marketNotice("Invalid Settings", "Enter a nonnegative monthly fee and capacity between 1 and 250.");
       return;
     }
     try {
@@ -1961,7 +1971,7 @@ export function MarketPanel({ managerOnly = false }) {
         standard_monthly_fee: fee,
         vendor_capacity: capacity,
       });
-      Alert.alert("Registration Submitted", "Your farmers market registration was submitted for Farm2Home administrator review. No market fees have been charged.");
+      marketNotice("Registration Submitted", "Your farmers market registration was submitted for Farm2Home administrator review. No market fees have been charged.");
       setMarketName("");
       setMarketDescription("");
       setMarketAddress("");
@@ -1970,7 +1980,7 @@ export function MarketPanel({ managerOnly = false }) {
       setMarketZip("");
       await refreshMarketManager();
     } catch (error: any) {
-      Alert.alert("Market Registration", error?.message || "Unable to register market.");
+      marketNotice("Market Registration", error?.message || "Unable to register market.");
     } finally {
       setMarketSaving(false);
     }
@@ -1983,12 +1993,12 @@ export function MarketPanel({ managerOnly = false }) {
         decision: accept ? "accept" : "decline",
         agreement_accepted: accept, offered_fee_cents: offeredFeeCents,
       });
-      Alert.alert("Invitation Updated", accept
+      marketNotice("Invitation Updated", accept
         ? "Your invitation response was submitted. This does not authorize a recurring charge."
         : "You declined this market invitation.");
       await refreshMarketManager();
     } catch (error: any) {
-      Alert.alert("Invitation Error", error?.message || "Unable to update invitation.");
+      marketNotice("Invitation Error", error?.message || "Unable to update invitation.");
     }
   }
 
@@ -1998,10 +2008,10 @@ export function MarketPanel({ managerOnly = false }) {
     try {
       setJoinLoading(true);
       await marketRequest(`/farmer/join/${encodeURIComponent(chosenMarketId)}`, "POST", {});
-      Alert.alert("Request Submitted", "Your request was recorded for market manager review. No charges have been authorized.");
+      marketNotice("Request Submitted", "Your request was recorded for market manager review. No charges have been authorized.");
       setChosenMarketId("");
       await refreshMarketManager();
-    } catch (e: any) { Alert.alert("Join Market", e?.message || "Unable to request membership."); }
+    } catch (e: any) { marketNotice("Join Market", e?.message || "Unable to request membership."); }
     finally { setJoinLoading(false); }
   }
 
@@ -2021,7 +2031,7 @@ export function MarketPanel({ managerOnly = false }) {
       ]);
       setBillingMembers(rowsFromMarketResponse(members, ["memberships"]));
       setDraftInvoices(rowsFromMarketResponse(invoices, ["invoices"]));
-    } catch (e: any) { Alert.alert("Market Billing", e?.message || "Unable to load billing."); }
+    } catch (e: any) { marketNotice("Market Billing", e?.message || "Unable to load billing."); }
   }
 
   async function respondToJoinRequest(membershipId: string, approve: boolean) {
@@ -2029,8 +2039,8 @@ export function MarketPanel({ managerOnly = false }) {
     try {
       await marketRequest(`/markets/${encodeURIComponent(billingMarketId)}/requests/${encodeURIComponent(membershipId)}/respond`, "POST", { decision: approve ? "approve" : "decline" });
       await loadMarketBilling(billingMarketId);
-      Alert.alert("Request Updated", approve ? "Invitation sent for farmer fee acceptance. No billing started." : "Request declined.");
-    } catch (e: any) { Alert.alert("Request Error", e?.message || "Unable to update request."); }
+      marketNotice("Request Updated", approve ? "Invitation sent for farmer fee acceptance. No billing started." : "Request declined.");
+    } catch (e: any) { marketNotice("Request Error", e?.message || "Unable to update request."); }
   }
 
   async function submitInvoice(send: boolean) {
@@ -2041,13 +2051,24 @@ export function MarketPanel({ managerOnly = false }) {
         draft_id: draftId, membership_id: billingMemberId, amount: invoiceAmount, send, service_month: month,
         description: invoiceDescription, due_date: invoiceDueDate
       });
-      Alert.alert(send ? "Invoice sent" : "Invoice draft saved", result?.notice || "Draft created. No payment request sent.");
+      marketNotice(send ? "Invoice sent" : "Invoice draft saved", result?.notice || "Draft created. No payment request sent.");
       await loadMarketBilling(billingMarketId);
-    } catch (e: any) { Alert.alert("Invoice Error", e?.message || "Unable to submit invoice."); }
+    } catch (e: any) { marketNotice("Invoice Error", e?.message || "Unable to submit invoice."); }
     finally { setInvoiceSaving(false); }
   }
   return (
         <View style={styles.card}>
+          {notice && <Modal transparent visible onRequestClose={() => setNotice(null)}>
+            <View style={{flex: 1, backgroundColor: "rgba(0,0,0,0.45)", justifyContent: "center", alignItems: "center", padding: 20}}>
+              <View style={[styles.card, {width: "100%", maxWidth: 440}]} accessibilityRole="alert">
+                <Text style={styles.marketItemTitle}>{notice.title}</Text>
+                {!!notice.message && <Text style={styles.marketHint}>{notice.message}</Text>}
+                <Pressable style={styles.secondaryAction} onPress={() => setNotice(null)}>
+                  <Text style={styles.secondaryActionText}>Close notification</Text>
+                </Pressable>
+              </View>
+            </View>
+          </Modal>}
           <SectionHeader
             step="Farmers Markets"
             title="Farmers Market & Vendor Manager"
@@ -2089,11 +2110,13 @@ export function MarketPanel({ managerOnly = false }) {
                 const status = String(invitation.status || "invited").toLowerCase();
                 const id = String(invitation.id || invitation.membership_id || "");
                 const market = invitation.market || invitation.farmers_markets || {};
-                const fee = invitation.offered_fee_cents == null ? null : Number(invitation.offered_fee_cents)/100;
+                const agreed = invitation.agreement_accepted_at && invitation.agreed_fee_cents != null;
+                const cents = agreed ? invitation.agreed_fee_cents : invitation.offered_fee_cents;
+                const fee = cents == null ? null : Number(cents)/100;
                 return (
                   <View key={id || String(index)} style={styles.marketItem}>
                     <Text style={styles.marketItemTitle}>{market.name || invitation.market_name || "Farmers Market"}</Text>
-                    <Text style={styles.marketHint}>Status: {status}{fee != null ? ` · Proposed fee: $${Number(fee).toFixed(2)}/month` : ""}</Text>
+                    <Text style={styles.marketHint}>Status: {membershipLabel(invitation) || status}{fee != null ? ` · ${agreed ? "Agreed fee" : "Proposed fee"}: $${Number(fee).toFixed(2)}/month` : ""}</Text>
                     {status === "active" && <View>
                       <Text style={styles.marketHint}>Leaving removes your listing and prevents new invoices. Existing invoices remain.</Text>
                       <Pressable style={styles.marketDecline} onPress={async () => {
@@ -2102,7 +2125,7 @@ export function MarketPanel({ managerOnly = false }) {
                           await marketRequest("/farmer/memberships/" + id + "/leave", "POST", {});
                           setLeaving("");
                           await refreshMarketManager();
-                        } catch(e:any) { Alert.alert("Leave market", e.message); }
+                        } catch(e:any) { marketNotice("Leave market", e.message); }
                       }}><Text style={styles.marketActionText}>{leaving === id ? "Confirm departure" : "Leave market"}</Text></Pressable>
                       {leaving === id && <Pressable onPress={() => setLeaving("")}><Text style={styles.marketHeading}>Cancel</Text></Pressable>}
                     </View>}
@@ -2142,16 +2165,16 @@ export function MarketPanel({ managerOnly = false }) {
                   try {
                     await marketRequest("/markets/" + billingMarketId, "PATCH", {description:listing});
                     await refreshMarketManager();
-                    Alert.alert("Market listing updated");
-                  } catch(e:any) { Alert.alert("Market listing",e.message); }
+                    marketNotice("Market listing updated");
+                  } catch(e:any) { marketNotice("Market listing",e.message); }
                 }}><Text style={styles.secondaryActionText}>Update online listing</Text></Pressable>
                 <Text style={styles.marketHeading}>Add Registered Farmer</Text>
                 <Field label="Farm name" value={farmSearch} onChangeText={setFarmSearch} icon="search-outline" />
                 <Field label="Custom monthly fee (optional)" value={offerFee} onChangeText={setOfferFee} icon="cash-outline" keyboardType="decimal-pad" />
-                <Pressable style={styles.secondaryAction} onPress={async () => { try { const r = await marketRequest(`/markets/${billingMarketId}/farmers/search?q=${encodeURIComponent(farmSearch)}`); setFarmResults(r.farmers || []); } catch(e:any) { Alert.alert("Search", e.message); } }}><Text style={styles.secondaryActionText}>Search Farmers</Text></Pressable>
-                {farmResults.map(f => <View key={String(f.id)} style={styles.marketItem}><Text style={styles.marketItemTitle}>{f.farm_name}</Text><Pressable style={styles.marketAccept} onPress={async () => { try { await marketRequest(`/markets/${billingMarketId}/invitations`, "POST", {farmer_id:f.id, custom_monthly_fee:offerFee.trim() || null}); Alert.alert("Invitation sent", "Farmer must accept the fee before joining."); await loadMarketBilling(billingMarketId); } catch(e:any) { Alert.alert("Invitation",e.message); } }}><Text style={styles.marketActionText}>Invite Farmer</Text></Pressable></View>)}
+                <Pressable style={styles.secondaryAction} onPress={async () => { try { const r = await marketRequest(`/markets/${billingMarketId}/farmers/search?q=${encodeURIComponent(farmSearch)}`); setFarmResults(r.farmers || []); } catch(e:any) { marketNotice("Search", e.message); } }}><Text style={styles.secondaryActionText}>Search Farmers</Text></Pressable>
+                {farmResults.map(f => <View key={String(f.id)} style={styles.marketItem}><Text style={styles.marketItemTitle}>{f.farm_name}</Text><Pressable style={styles.marketAccept} onPress={async () => { try { await marketRequest(`/markets/${billingMarketId}/invitations`, "POST", {farmer_id:f.id, custom_monthly_fee:offerFee.trim() || null}); marketNotice("Invitation sent", "Farmer must accept the fee before joining."); await loadMarketBilling(billingMarketId); } catch(e:any) { marketNotice("Invitation",e.message); } }}><Text style={styles.marketActionText}>Invite Farmer</Text></Pressable></View>)}
                 <Text style={styles.marketHeading}>Membership Status</Text>
-                {billingMembers.map(m => <Text key={String(m.id)} style={styles.marketHint}>{m.farmers?.farm_name || String(m.farmer_id).slice(0,8)} · {m.status}</Text>)}
+                {billingMembers.map(m => <Text key={String(m.id)} style={styles.marketHint}>{m.farmers?.farm_name || String(m.farmer_id).slice(0,8)} · {membershipLabel(m)}</Text>)}
                 <Text style={styles.marketHeading}>Pending Vendor Join Requests</Text>
                 {billingMembers.filter((m) => m.status === "requested").map((m) => (
                   <View key={String(m.id)} style={styles.marketItem}>
