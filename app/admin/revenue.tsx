@@ -24,7 +24,7 @@ const DRIVER_MONTHLY = 4.99;
 const FARMER_MONTHLY = 14.99;
 const FARMER_APPLICATION_FEE = 29.99;
 const FREIGHT_MONTHLY = 29.99;
-const SERVICE_FEE_RATE = 0.04;
+
 
 const ui = {
   bg: "#F5F7FB",
@@ -89,7 +89,7 @@ export default function AdminRevenue() {
           title: `Order #${String(order.id || "").slice(-6)}`,
           subtitle: order.status || "Marketplace order",
           amount: total,
-          platformRevenue: total * SERVICE_FEE_RATE,
+          platformRevenue: Number(order.service_fee ?? order.serviceFee ?? order.platform_fee ?? 0),
           status: order.status || "UNKNOWN",
           created_at: order.created_at,
         });
@@ -351,7 +351,7 @@ export default function AdminRevenue() {
               <Text style={styles.welcome}>Farm2Home Admin Finance</Text>
               <Text style={styles.pageTitle}>Revenue Center</Text>
               <Text style={styles.pageSub}>
-                Track memberships, farmer application fees, 4% service fees, freight revenue, payouts, and platform revenue.
+                Track memberships, farmer application fees, customer service fees, freight revenue, payouts, and platform revenue.
               </Text>
             </View>
 
@@ -366,7 +366,7 @@ export default function AdminRevenue() {
               <StatCard label="Total Platform Revenue" value={formatMoney(stats.totalPlatformRevenue)} icon="cash-outline" accent />
               <StatCard label="Net After Payouts" value={formatMoney(stats.netAfterPayouts)} icon="wallet-outline" success />
               <StatCard label="Marketplace Gross" value={formatMoney(stats.marketplaceGross)} icon="basket-outline" />
-              <StatCard label="4% Service Fees" value={formatMoney(stats.marketplaceServiceFees)} icon="pricetag-outline" success />
+              <StatCard label="Customer Service Fees" value={formatMoney(stats.marketplaceServiceFees)} icon="pricetag-outline" success />
               <StatCard label="Freight Revenue" value={formatMoney(stats.freightRevenue)} icon="trail-sign-outline" />
               <StatCard label="Application Fees" value={formatMoney(stats.applicationFees)} icon="receipt-outline" warning />
               <StatCard label="Membership Revenue" value={formatMoney(stats.membershipRevenue)} icon="card-outline" accent />
@@ -376,7 +376,7 @@ export default function AdminRevenue() {
             <View style={styles.breakdownCard}>
               <Text style={styles.breakdownTitle}>Membership Breakdown</Text>
 
-              <BreakdownRow label="Customer memberships" value={stats.customerMemberships} note="$4.99 monthly" />
+              <BreakdownRow label="Past customer memberships" value={stats.customerMemberships} note="Discontinued" />
               <BreakdownRow label="Driver memberships" value={stats.driverMemberships} note="$4.99 monthly" />
               <BreakdownRow label="Farmer memberships" value={stats.farmerMemberships} note="$14.99 monthly" />
               <BreakdownRow label="Freight memberships" value={stats.freightMemberships} note="$29.99 monthly" />

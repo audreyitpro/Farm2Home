@@ -815,7 +815,7 @@ export default function MarketplaceScreen() {
       const dbCustomer = await fetchCustomer(authId, authEmail);
       if (dbCustomer) {
         // Customer marketplace access no longer depends on Stripe membership.
-        // Customers pay the flat $4.99 service fee only when checkout completes.
+        // Customers pay the 6% service fee only when checkout completes.
         const merged = { ...dbCustomer };
 
         const session = {

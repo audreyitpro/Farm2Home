@@ -46,7 +46,7 @@ const COLORS = {
   white: "#FFFFFF",
 };
 
-const CUSTOMER_SERVICE_FEE = 4.99;
+
 
 type CustomerRecord = {
   id?: string;
@@ -1301,9 +1301,7 @@ export default function CustomerProfile() {
           <View style={styles.metricsRow}>
             <StatCard
               label="Service Fee"
-              value={`$${CUSTOMER_SERVICE_FEE.toFixed(
-                2
-              )}`}
+              value="6%"
               tone="green"
             />
 
@@ -1336,13 +1334,10 @@ export default function CustomerProfile() {
 
             <InfoLine
               label="Transaction Service Fee"
-              value="$4.99"
+              value="6% of item subtotal"
             />
 
-            <InfoLine
-              label="Percentage Service Fee"
-              value="0%"
-            />
+
 
             <InfoLine
               label="Account ID"
@@ -1371,7 +1366,7 @@ export default function CustomerProfile() {
               >
                 No monthly membership is
                 required. Farm2Home Direct
-                adds one $4.99 service fee to
+                adds a 6% service fee on merchandise to
                 each completed customer
                 checkout transaction.
               </Text>

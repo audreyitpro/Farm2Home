@@ -1,3 +1,4 @@
+import { customerFee } from "../../backend/customerFee";
 // app/customer/cart.tsx
 
 
@@ -1034,11 +1035,7 @@ export default function CustomerCart() {
 
 
 
-  const CUSTOMER_SERVICE_FEE = 4.99;
-  const serviceFee = useMemo(
-    () => (subtotal > 0 ? CUSTOMER_SERVICE_FEE : 0),
-    [subtotal]
-  );
+  const serviceFee = customerFee(subtotal);
 
   const estimatedDelivery = useMemo(() => (subtotal > 0 ? 5.99 : 0), [subtotal]);
 
@@ -1698,7 +1695,7 @@ export default function CustomerCart() {
 
           <SummaryLine label="Subtotal" value={money(subtotal)} />
 
-          <SummaryLine label="Farm2Home Service Fee" value={money(serviceFee)} />
+          <SummaryLine label="Farm2Home Service Fee (6%)" value={money(serviceFee)} />
 
           <SummaryLine label="Estimated Delivery" value={money(estimatedDelivery)} />
 

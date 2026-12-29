@@ -1,3 +1,4 @@
+import { customerFee } from "../../backend/customerFee";
 // app/customer/checkout.tsx
 
 import React, { useCallback, useMemo, useState } from "react";
@@ -51,7 +52,7 @@ import { supabase } from "../data/supabaseClient";
  * - Sends full payout split data to backend.
  */
 
-const SERVICE_FEE_RATE = 0.04;
+
 
 const COLORS = {
   bg: "#F4F5F7",
@@ -587,7 +588,7 @@ export default function CustomerCheckout() {
 
   const hasFreightItems = useMemo(() => cart.some((item: any) => isFreightEligibleItem(item)), [cart]);
 
-  const serviceFee = subtotal * SERVICE_FEE_RATE;
+  const serviceFee = customerFee(subtotal);
   const deliveryFee = deliveryOption === "Delivery" && cart.length > 0 ? 5.99 : 0;
   const freightHandlingFee = deliveryOption === "Delivery" && hasFreightItems ? 25 : 0;
   const tipAmount = Number(tip) || 0;
@@ -1141,7 +1142,7 @@ export default function CustomerCheckout() {
               <Text style={styles.heroBadge}>Secure Stripe Payment</Text>
               <Text style={styles.heroTitle}>Complete your Farm2Home order</Text>
               <Text style={styles.heroText}>
-                Farm2Home keeps a 4% service fee and farmer payouts are split by Stripe Connect account.
+                Farm2Home keeps a 6% service fee on merchandise and farmer payouts are split by Stripe Connect account.
               </Text>
             </View>
           </View>
@@ -1296,7 +1297,7 @@ export default function CustomerCheckout() {
             <Text style={styles.summaryTitle}>Payment Summary</Text>
 
             <SummaryLine label="Subtotal" value={subtotal} />
-            <SummaryLine label="Farm2Home Service Fee 4%" value={serviceFee} />
+            <SummaryLine label="Farm2Home Service Fee (6%)" value={serviceFee} />
             <SummaryLine label="Delivery Fee" value={deliveryFee} />
 
             {freightHandlingFee > 0 ? (

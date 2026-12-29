@@ -9,6 +9,7 @@ const Stripe = require("stripe");
 const fetch = require("node-fetch");
 
 const ordersRoutes = require("./routes/orders");
+const { customerFee } = require("./customerFee");
 const paymentsRoutes = require("./routes/payments");
 const chatRoutes = require("./routes/chat");
 const freightRoutes = require("./routes/freight");
@@ -323,11 +324,8 @@ app.post("/create-marketplace-checkout", async (req, res) => {
 
     const {
       cart,
-      subtotal,
-      serviceFee,
       deliveryFee,
       tip,
-      total,
       deliveryOption,
       deliveryAddress,
       city,
@@ -373,6 +371,9 @@ app.post("/create-marketplace-checkout", async (req, res) => {
       quantity: Number(item.quantity || 1),
     }));
 
+    const subtotal = lineItems.reduce((sum, item) =>
+      sum + item.price_data.unit_amount * item.quantity, 0) / 100;
+    const serviceFee = customerFee(subtotal);
     const feeItems = [];
 
     if (Number(serviceFee || 0) > 0) {
@@ -380,7 +381,7 @@ app.post("/create-marketplace-checkout", async (req, res) => {
         price_data: {
           currency: "usd",
           product_data: {
-            name: "Farm2Home Marketplace Service Fee",
+            name: "Farm2Home Marketplace Service Fee (6%)",
           },
           unit_amount: toCents(serviceFee),
         },
@@ -444,7 +445,7 @@ app.post("/create-marketplace-checkout", async (req, res) => {
       serviceFee: Number(serviceFee || 0),
       deliveryFee: Number(deliveryFee || 0),
       tip: Number(tip || 0),
-      total: Number(total || 0),
+      total: [...lineItems, ...feeItems].reduce((sum, item) => sum + item.price_data.unit_amount * item.quantity, 0) / 100,
       deliveryInfo: {
         deliveryOption,
         deliveryAddress,
